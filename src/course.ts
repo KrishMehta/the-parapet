@@ -1,7 +1,7 @@
 import * as T from 'three';
 
 import { DROP, GRADE, HALF_WIDTH, LENGTH, RISE, height } from './crossing';
-import { wetStone } from './storm';
+import { wetStone, wetPaving } from './storm';
 import { A, Batch, materials, random, type XYZ } from './stone';
 
 type Palette = Awaited<ReturnType<typeof materials>>;
@@ -191,13 +191,117 @@ function tower(scene: T.Scene, kit: Palette) {
   b.bake(kit, scene);
 }
 
+function gate(b: Batch, y: number) {
+  const r = random(856);
+  // The sheltered stair beyond the courtyard, with a raised portcullis.
+  const z = -93.44;
+  for (let i = 0; i < 17; i++) {
+    const a = (Math.PI * (i + 0.5)) / 17;
+    const x = 2.23 * Math.cos(a);
+    b.box(
+      'stone',
+      [x, y + 3.73 + 2.23 * Math.sin(a), z],
+      [i === 8 ? 0.77 : 0.54, 0.403, 1.21],
+      0.016,
+      new T.Color(0xbac5d4).multiplyScalar(0.72 + 0.27 * r()).getHex(),
+      [0, 0, a],
+      [0.49, 0.39, r(), 0]
+    );
+    const top = 3.73 + 2.45 * Math.sin(a);
+    if (top < 6.3)
+      b.box('granite', [x, y + (top + 6.6) * 0.5, z - 0.09], [0.51, 6.6 - top, 1], 0, 0.82 < r() ? 0xbec7d3 : 0xa9b0bb);
+  }
+  for (const side of [-1, 1]) {
+    b.box('granite', [side * 3.02, y + 4.39, z - 0.28], [1.28, 4.37, 1.19]);
+    b.box('stone', [side * 3.04, y + 6.45, z - 0.07], [2.72, 0.25, 1.7], 0.018);
+    b.box('slate', [side * 3.14, y + 6.79, z - 0.1], [2.53, 0.39, 1.63], 0.01);
+    for (let i = 0; i < 3; i++)
+      b.box('stone', [side * (2.1 + i * 0.96), y + 7.23, z - 0.14], [0.59, 0.55, 0.86], 0.009);
+    b.box('granite', [side * 2.43, y + 1.91, z - 0.53], [0.81, 3.82, 3.3]);
+    for (const h of [0, 0.36, 3.38, 3.67]) {
+      b.box('stone', [side * 2.37, y + h + 0.12, z + 0.24], [0.94, 0.24, 2.23], 0.015, 0xb2c0d0);
+    }
+    for (let k = 0; k < 11; k++) {
+      b.box('stone', [side * 2.3, y + 0.48 + k * 0.26, z + 0.84], [0.45, 0.258, 0.65], 0.009, 0xb5bdcc);
+    }
+    lamp(b, side * 1.84, y + 1.91, z + 0.95, 1.28);
+    b.rod('iron', [side * 1.84, y + 1.84, z + 0.95], [side * 2.32, y + 1.69, z + 0.66], 0.052);
+    b.box('slate', [side * 2.21, y + 1.9, z - 3.28], [0.65, 4.1, 6]);
+    b.box('timber', [side * 1.84, y + 1.84, z - 1.08], [0.27, 3.68, 1.65], 0.014, 0x8e7661, [0, side * 0.32, 0]);
+    for (const h of [0.43, 2.17, 3.08])
+      b.box('iron', [side * 1.69, y + h, z - 1.08], [0.07, 0.11, 1.66], 0.004, 0xc8b9a5, [0, side * 0.32, 0]);
+  }
+  b.box('slate', [0, y + 6.41, z], [4.8, 0.29, 1.65], 0.014);
+  for (let j = -2; j <= 2; j++) b.box('granite', [j * 0.8, y + 6.86, z], [0.55, 0.59, 0.97], 0.01);
+  b.box('black', [0, y + 2.46, z - 5.64], [4.55, 5.4, 0.22]);
+  for (let k = 0; k < 9; k++)
+    b.box('stone', [0, y + 0.075 + k * 0.157, z - 0.29 - k * 0.35], [4, 0.15, 0.36], 0.01, 0x918f8b);
+  for (let j = -5; j <= 5; j++) {
+    const u = j * 0.34;
+    const h = Math.sqrt(4 - u * u);
+    b.rod('iron', [u, y + 3.28, z - 0.31], [u, y + 3.93 + h, z - 0.31], 0.044, 6);
+    b.rod('iron', [u, y + 3.01, z - 0.31], [u, y + 3.29, z - 0.31], 0.005, 5, 0xa49376, 11);
+  }
+  for (const h of [3.64, 4.45, 5.21]) {
+    const w = Math.sqrt(4 - (h - 3.72) ** 2);
+    b.rod('iron', [-w, y + h, z - 0.31], [w, y + h, z - 0.31], 0.061, 8);
+  }
+}
+
+function gallery(b: Batch, y: number, side: number) {
+  // Gabled bays between the warm pools of light along the yard walls.
+  const x = side * 9.78;
+  const rand = random(side + 4);
+  for (let i = 0; i < 5; i++) {
+    const z = -77.02 - i * 3.39;
+    b.box('granite', [x + 0.25 * side, y + 3.3, z], [0.43, 1.97, 3.4]);
+    b.box('black', [x + 0.27 * side, y + 1.31, z], [0.12, 2.62, 2.69]);
+    b.box('timber', [x + 0.19 * side, y + 1.2, z], [0.12, 2.42, 2.46], 0.009, 0x453e3b);
+    for (const s of [-1, 1]) {
+      b.box('stone', [x, y + 1.22, z + s * 1.41], [0.43, 2.48, 0.46], 0.022, 0x8892a0);
+      b.box('slate', [x, y + 0.23, z + s * 1.41], [0.66, 0.46, 0.63], 0.012);
+      b.box('stone', [x, y + 2.42, z + s * 1.41], [0.62, 0.24, 0.69], 0.019);
+      for (let j = 0; j < 6; j++) {
+        const a = ((j + 0.5) * Math.PI) / 12;
+        b.box(
+          'stone',
+          [x, y + 2.41 + 1.44 * Math.sin(a), z + s * 1.44 * Math.cos(a)],
+          [0.54, 0.377, 0.381],
+          0.011,
+          new T.Color(0xadb9c5).multiplyScalar(0.69 + 0.25 * rand()).getHex(),
+          [-s * a, 0, 0]
+        );
+      }
+      b.box('iron', [x - 0.14 * side, y + 1.22, z + s * 0.09], [0.13, 2.45, 0.08]);
+    }
+    for (const h of [0.58, 1.82, 2.23]) b.box('iron', [x - 0.11 * side, y + h, z], [0.06, 0.09, 2.36]);
+    b.box('iron', [x - 0.09 * side, y + 3.12, z], [0.16, 0.94, 0.91]);
+    for (let pane = -1; pane <= 1; pane++) {
+      b.box('light', [x - 0.18 * side, y + 3.12, z + pane * 0.245], [0.024, 0.72, 0.161]);
+    }
+    b.box('iron', [x - 0.21 * side, y + 3.12, z], [0.043, 0.055, 0.85]);
+    b.box('granite', [x, y + 4.19, z], [0.88, 0.48, 3.4]);
+    b.box('slate', [x, y + 4.54, z], [1.18, 0.21, 3.43], 0.013);
+  }
+  // Dark verge and jointed drain covers.
+  b.box('slate', [side * 8.73, y + 0.009, -84.4], [0.46, 0.033, 17.9], 0.005);
+  for (let i = 0; i < 36; i++) b.box('iron', [side * 8.73, y + 0.026, -76 - i * 0.474], [0.24, 0.02, 0.031]);
+}
+
 function courtyard(scene: T.Scene, kit: Palette) {
   const b = new Batch();
   const y = RISE;
+  gate(b, y);
   b.box('granite', [0, y - 22, -82], [22, 43.9, 24], 0, 0x8f99af, [0, 0, 0], [9, 17]);
   b.box('cobble', [0, y - 0.06, -82], [22, 0.12, 24], 0.006, 0xbac9d9, [0, 0, 0], [7, 8]);
   for (const s of [-1, 1]) {
+    gallery(b, y, s);
     const x = s * 6.8;
+    b.rod('iron', [s * 5.44, y + 1.46, -69.24], [s * 8.21, y + 1.46, -69.24], 0.055, 9);
+    for (const tip of [5.42, 8.23]) {
+      b.rod('brass', [s * (tip - 0.079), y + 1.46, -69.24], [s * (tip + 0.079), y + 1.46, -69.24], 0.099, 8);
+      b.beam('iron', [s * tip, y + 1.47, -69.24], [s * tip, y + 0.77, -70.24], 0.08);
+    }
     const z = -73.4;
     b.rod('granite', [x, -24, z], [x, y + 8.63, z], 2.84, 18, 0x9aa6bb, 0.86);
     for (const h of [0, 0.43, 4.59, 8.34, 8.78]) {
@@ -331,6 +435,7 @@ function buttresses(scene: T.Scene, kit: Palette) {
 export async function createCourse(scene: T.Scene, low: boolean) {
   const kit = await materials(low);
   const damp = wetStone(kit.mat.lip);
+  const paving = wetPaving(kit.mat.cobble);
   crossing(scene, kit);
   tower(scene, kit);
   courtyard(scene, kit);
@@ -352,11 +457,14 @@ export async function createCourse(scene: T.Scene, low: boolean) {
   lantern.position.set(1.15, 1.77, 0.73);
   const end = new T.PointLight(0xffbf76, 18, 7);
   end.position.set(-1.6, RISE + 2.6, -71.2);
-  scene.add(ambient, sun, sun.target, fill, fire, lantern, end);
+  const arch = new T.PointLight(0xffb76b, 28, 8);
+  arch.position.set(0.08, RISE + 2.73, -91.34);
+  scene.add(ambient, sun, sun.target, fill, fire, lantern, end, arch);
 
   return {
     update(t: number, distance: number, rain = 1) {
       damp(t, rain);
+      paving(t, rain);
       const d = Math.round(distance * 5) / 5;
       sun.position.set(8, 11 + height(d), -d - 6);
       sun.target.position.set(0, height(d), -d);

@@ -41,16 +41,30 @@ export async function materials(low: boolean) {
       });
     })
   );
-  mat.granite.color.set(0xacbed6);
-  mat.granite.normalScale.set(0.47, 0.47);
+  mat.granite.color.set(0xbabfcb);
+  mat.granite.normalScale.set(0.31, 0.31);
   mat.granite.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <map_fragment>',
-      `
+    // World-space stains break up repeated courses without adding geometry.
+    shader.uniforms.streaks = { value: mat.stone.map };
+    shader.vertexShader =
+      'varying vec3 wall;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nwall=position;');
+    shader.fragmentShader =
+      'uniform sampler2D streaks; varying vec3 wall;\n' +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `
       #include <map_fragment>
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.27,.55,.18))),.65)*vec3(.87,.94,1.05);
+      float u=wall.x*.96+wall.z*.89;
+      float flow=texture2D(streaks,vec2(u*.19+wall.y*.004,wall.y*.023)).g;
+      float stain=texture2D(streaks,vec2(u*.059,wall.y*.05)).g;
+      float runoff=smoothstep(.21,.38,flow+stain*.33);
+      float strata=fract(sin(dot(floor(vMapUv*vec2(2.,10.)),vec2(133.2,9.51)))*134.54);
+      float shadow=mix(.58,1.,smoothstep(-5.,3.,wall.y));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.27,.55,.18))),.8)*vec3(.93,.97,1.);
+      diffuseColor.rgb*=shadow*(.61+.27*runoff+.29*strata+.37*stain);
     `
-    );
+      );
   };
   mat.brass = mat.iron.clone();
   mat.brass.color.set(0xffda87);
@@ -116,6 +130,8 @@ export class Batch {
     color.set(tint);
     const rounded = geo instanceof RoundedBoxGeometry && !geo.index && p.count === roundedIndex.count;
     const count = rounded ? roundedSource.length : p.count;
+    if (rounded && name === 'granite') geo.computeBoundingBox();
+    const dims = geo.boundingBox?.getSize(V());
     for (let j = 0; j < count; j++) {
       const i = rounded ? roundedSource[j] : j;
       v.fromBufferAttribute(p, i).applyMatrix4(m);
@@ -124,7 +140,16 @@ export class Batch {
       b.nrm.push(normal.x, normal.y, normal.z);
       const u = uv?.getX(i) ?? v.x,
         t = uv?.getY(i) ?? v.z;
-      b.uv.push(tex ? u * tex[0] + (tex[2] ?? 0) : u, tex ? t * tex[1] + (tex[3] ?? 0) : t);
+      if (name === 'granite' && geo instanceof T.BoxGeometry) {
+        // Use local metres, including on the narrow faces of a long box.
+        const width = dims?.x ?? 1,
+          height = dims?.y ?? 1,
+          depth = dims?.z ?? 1;
+        const face = Math.floor(j / (rounded ? 16 : 4));
+        const w = face < 2 ? depth * size[2] : width * size[0];
+        const h = face === 2 || face === 3 ? depth * size[2] : height * size[1];
+        b.uv.push(0.74 * w * u + 0.38 * center[0] + 0.23 * center[2], 0.31 * (h * (t - 0.5) + center[1]));
+      } else b.uv.push(tex ? u * tex[0] + (tex[2] ?? 0) : u, tex ? t * tex[1] + (tex[3] ?? 0) : t);
       b.colors.push(color.r * (vc?.getX(i) ?? 1), color.g * (vc?.getY(i) ?? 1), color.b * (vc?.getZ(i) ?? 1));
     }
     const index = rounded ? roundedIndex : geo.index;
@@ -167,8 +192,8 @@ export class Batch {
     const geom = ratio === 1 ? cylinders.get(n)! : new T.CylinderGeometry(ratio, 1, 1, n);
     const l = vec(a).distanceTo(vec(b));
     this.put(geom, name, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], [r, l, r], directionQ(a, b), tint, [
-      r * Math.PI * 1.7,
-      l * 0.7
+      r * Math.PI * (name === 'granite' ? 1.48 : 1.7),
+      l * (name === 'granite' ? 0.31 : 0.7)
     ]);
     if (ratio !== 1) geom.dispose();
     return this;
