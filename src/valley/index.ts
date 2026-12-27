@@ -1,4 +1,15 @@
-import { Box3, Color, FogExp2, Frustum, Group, Matrix4, Mesh, RepeatWrapping, type PerspectiveCamera, type Scene } from 'three';
+import {
+  Box3,
+  Color,
+  FogExp2,
+  Frustum,
+  Group,
+  Matrix4,
+  Mesh,
+  RepeatWrapping,
+  type PerspectiveCamera,
+  type Scene
+} from 'three';
 
 import { academy } from './academy';
 import { alpineRange, asset, sampler, sky } from './atmosphere';
@@ -19,7 +30,7 @@ export async function createValley(scene: Scene, low: boolean) {
     return texture;
   };
   const stone = repeat('cliff.webp');
-  const [clouds, flow, cliff, strata, firs, peaks, wards] = await Promise.all([
+  const [clouds, flow, cliff, strata, firs, peaks, { wards, stonework }] = await Promise.all([
     sampler.loadAsync(asset(low ? 'cirrus-low.webp' : 'cirrus.webp')),
     repeat('flow.webp'),
     stone,
@@ -29,8 +40,17 @@ export async function createValley(scene: Scene, low: boolean) {
     academy(weather, low)
   ]);
   const { land, rock } = relief(weather, low, flow, cliff, strata, firs);
-  const training = course(weather, cliff);
-  group.add(sky(weather, clouds, flow), ...peaks, wards, land, river(weather, low, flow, rock), escarpment(rock, low), training.group, mist(weather, low, flow));
+  const training = course(weather, cliff, stonework);
+  group.add(
+    sky(weather, clouds, flow),
+    ...peaks,
+    wards,
+    land,
+    river(weather, low, flow, rock),
+    escarpment(rock, low),
+    training.group,
+    mist(weather, low, flow)
+  );
   scene.background = new Color(0x75899a);
   scene.fog = new FogExp2(0x8ca3b3, 0.0046);
   scene.add(group);

@@ -83,10 +83,12 @@ export function bank(x: number, s: number, point: Vector3) {
   if (crest > 0) {
     const r = Math.hypot(x, z + 35);
     const ridge = 1 - Math.abs(noise(x * 0.005, z * 0.005));
-    const elevation = noise(x * 0.012, z * 0.013) * 0.26 + 0.61 * ridge
-      + 0.13 * noise(x * 0.034, z * 0.042) + 0.043 * noise(x * 0.096, z * 0.091);
-    y += crest * (smooth(65, 136, r) * (19 * elevation + 1.6)
-      + smooth(211, 765, r) * (212 * elevation - 47));
+    const elevation =
+      noise(x * 0.012, z * 0.013) * 0.26 +
+      0.61 * ridge +
+      0.13 * noise(x * 0.034, z * 0.042) +
+      0.043 * noise(x * 0.096, z * 0.091);
+    y += crest * (smooth(65, 136, r) * (19 * elevation + 1.6) + smooth(211, 765, r) * (212 * elevation - 47));
     // The five training flights follow the dip of this rock shelf.
     if (s < 0) y = trainingHill(x, z, y, fracture);
     else {
@@ -133,7 +135,7 @@ function ledges(low: boolean, stone: ShaderMaterial, rows: number, cols: number)
     const bevel = 0.17 + random() * 0.3;
     for (let j = 0; j <= 2; j++) {
       for (let i = 0; i < sides; i++) {
-        const angle = turn + Math.PI * 2 * (i + random() * 0.22) / sides;
+        const angle = turn + (Math.PI * 2 * (i + random() * 0.22)) / sides;
         const scale = (0.84 + 0.21 * random()) * (j === 0 ? 0.73 : j === 1 ? 1 : 0.91);
         const width = (Math.sin(angle) * scale + lean * j) * size;
         const heel = Math.sign(z + 35) * (j === 0 ? 0.72 : j === 1 ? 0.06 : 0);
@@ -143,14 +145,14 @@ function ledges(low: boolean, stone: ShaderMaterial, rows: number, cols: number)
         exposure.push((j === 0 ? 0.39 : j === 1 ? 0.73 : 1.19) * tint);
         if (j === 0) continue;
         const a = first + (j - 1) * sides + i;
-        const b = first + (j - 1) * sides + (i + 1) % sides;
+        const b = first + (j - 1) * sides + ((i + 1) % sides);
         index.push(a, b, b + sides, a, b + sides, a + sides);
       }
     }
     points.push(x + 1.63 * lean * size, y + rise * 0.92, z);
     exposure.push(tint);
     const head = first + 3 * sides;
-    for (let i = 0; i < sides; i++) index.push(head, head - sides + i, head - sides + (i + 1) % sides);
+    for (let i = 0; i < sides; i++) index.push(head, head - sides + i, head - sides + ((i + 1) % sides));
     for (let i = 1; i < sides - 1; i++) index.push(first, first + i + 1, first + i);
   }
 
@@ -159,7 +161,7 @@ function ledges(low: boolean, stone: ShaderMaterial, rows: number, cols: number)
       // Round to a rendered vertex. Sampling the continuous relief between
       // vertices can leave an overhang clear of the lower-detail rock face.
       const x = across(Math.round((random() - 0.5) * 1.34 * cols) / cols);
-      const d = Math.round((17 + random() * 56) * rows / 128) * 128 / rows;
+      const d = (Math.round(((17 + random() * 56) * rows) / 128) * 128) / rows;
       const size = 0.92 + random() * 3.26;
       const angle = -0.23 + 0.53 * random();
       const rise = size * (d < 60 ? 0.44 + random() * 0.77 : 0.42 + random() * 0.31);
@@ -170,8 +172,15 @@ function ledges(low: boolean, stone: ShaderMaterial, rows: number, cols: number)
       for (const side of [-1, 1]) {
         const width = size * (random() * 0.36 + 0.26);
         const offset = 0.49 * size * side;
-        slab(p.x + offset, p.y - rise * random() + offset * angle, p.z + s * size * (0.28 - random() * 0.19),
-             width, rise * 0.73, width * 1.72, angle);
+        slab(
+          p.x + offset,
+          p.y - rise * random() + offset * angle,
+          p.z + s * size * (0.28 - random() * 0.19),
+          width,
+          rise * 0.73,
+          width * 1.72,
+          angle
+        );
       }
     }
   }
@@ -316,9 +325,13 @@ function forest(weather: Weather, firs: Texture) {
 
 function trees(roots: number[], info: number[], bounds: Box3, near: boolean) {
   const geometry = new InstancedBufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute([
-    -0.5, 0, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 1, 0, -0.5, 0, 1, 0.5, 0, 1, -0.5, 1, 1, 0.5, 1, 1
-  ], 3));
+  geometry.setAttribute(
+    'position',
+    new Float32BufferAttribute(
+      [-0.5, 0, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 1, 0, -0.5, 0, 1, 0.5, 0, 1, -0.5, 1, 1, 0.5, 1, 1],
+      3
+    )
+  );
   geometry.setIndex(near ? [0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7] : [0, 1, 2, 2, 1, 3]);
   geometry.setAttribute('root', new InstancedBufferAttribute(new Float32Array(roots), 3));
   geometry.setAttribute('tree', new InstancedBufferAttribute(new Float32Array(info), 3));
@@ -342,111 +355,121 @@ export function relief(weather: Weather, low: boolean, flow: Texture, cliff: Tex
   const b = new Vector3();
   const step = cols + 1;
 
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const points = new Float32Array((cols + 1) * (rows + 1) * 3);
-    const triangles = [];
-    const order = sx * sz > 0;
-    for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) {
-      const k = i * step + j;
-      bank(across(sx * j / cols), sz * 128 * i / rows, p);
-      p.toArray(points, k * 3);
-      if (i && j) {
-        const s = k - step - 1;
-        if (order) triangles.push(s, s + step, k, s, k, s + 1);
-        else triangles.push(s, k, s + step, s, s + 1, k);
-      }
-    }
-    const mesh = new BufferGeometry();
-    const position = new Float32BufferAttribute(points, 3);
-    mesh.setAttribute('position', position);
-    mesh.setIndex(triangles);
-    mesh.computeVertexNormals();
-    const normal = mesh.getAttribute('normal');
-    const ao = new Float32Array(position.count);
-    // Bent ledges darken the rock beneath them. Sample the same triangles
-    // that will be rendered when placing the roots of trees on each slope.
-    const roots: number[] = [];
-    const info: number[] = [];
-    const infoGrid: number[] = [];
-    for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) {
-      const k = i * step + j;
-      p.fromBufferAttribute(position, k);
-      n.fromBufferAttribute(normal, k);
-      let shadow = 0;
-      for (const d of [-1, 1, step, -step, -step - 1, step + 1]) {
-        if (k + d < 0 || k + d >= position.count) continue;
-        a.fromBufferAttribute(position, k + d).sub(p);
-        shadow += Math.max(0, n.dot(a) / Math.max(a.length(), 0.001));
-      }
-      ao[k] = Math.max(0.25, 1 - shadow * 0.26);
-      const r = Math.hypot(p.x, p.z + 35);
-      if (!i || !j || r > (low ? 492 : 655) || p.y < riverY + 0.6) continue;
-      if ((Math.abs(p.x) < 19 && p.z >= -108 && p.z <= 17)
-        || (p.x > -66 && p.x < 117 && p.z < -113 && p.z > -215)
-        || (p.z > 24 && p.z < 79 && Math.abs(p.x) < 56)
-        || (p.z > -25 && westernWards.some(([cx, cz, radius]) => Math.hypot(p.x - cx, p.z - cz) < radius))
-        || (p.z < -50 && Math.abs(p.x - 20.6) < 3.21)
-        || (p.z > -18 && Math.abs(p.x + 28) < 2.42)) continue;
-      const patch = noise(p.x * 0.03, p.z * 0.043);
-      if (patch < -0.56 || n.y < 0.43) continue;
-      a.fromBufferAttribute(position, k - step).sub(p);
-      b.fromBufferAttribute(position, k - step - 1).sub(p);
-      n.crossVectors(a, b).multiplyScalar(order ? 1 : -1);
-      const area = Math.abs(n.y);
-      if (area < n.length() * 0.39) continue;
-      const density = (0.91 + patch) * (low ? 0.046 : 0.073);
-      const count = Math.min(6, Math.floor(random() + area * density));
-      for (let m = 0; m < count; m++) {
-        const t = Math.sqrt(random());
-        const w = random();
-        const height = (1.89 + 5.19 * random()) * (0.83 + Math.min(1, r / 198));
-        n.copy(p).addScaledVector(a, t * w).addScaledVector(b, t * (1 - w));
-        n.y -= 0.094 * height;
-        roots.push(n.x, n.y, n.z);
-        infoGrid.push(k);
-        info.push(height, Math.floor(random() * 8), ao[k]);
-      }
-    }
-    // Bake short-range canopy occlusion onto the terrain. The canopy
-    // shares the sample grid, so a small patch around each root suffices.
-    for (let k = 0; k < roots.length; k += 3) {
-      const radius = info[k] * 0.46;
-      const x = roots[k], z = roots[k + 2];
-      const center = infoGrid[k / 3];
-      const span = Math.min(6, Math.ceil(radius));
-      for (let j = -span; j <= span; j++) for (let i = -span; i <= span; i++) {
-        const index = center + j * step + i;
-        if (index < 0 || index >= position.count) continue;
-        const dx = position.getX(index) - x;
-        const dz = position.getZ(index) - z;
-        const d2 = (dx * dx + dz * dz) / (radius * radius);
-        if (d2 < 1) ao[index] = Math.max(0.23, ao[index] * (0.46 + 0.54 * d2));
-      }
-    }
-    mesh.setAttribute('exposure', new Float32BufferAttribute(ao, 1));
-    const tile = new Mesh(mesh, masonry);
-    tile.name = 'Schist and moss';
-    tile.renderOrder = 110;
-    land.add(tile);
-    // Outer trees are visible from the side only. Omitting the overhead
-    // crown there avoids drawing a degenerate quad for every distant fir.
-    for (const near of [true, false]) {
-      const anchors = [];
-      const species = [];
-      const bounds = new Box3();
+  for (const sx of [-1, 1])
+    for (const sz of [-1, 1]) {
+      const points = new Float32Array((cols + 1) * (rows + 1) * 3);
+      const triangles = [];
+      const order = sx * sz > 0;
+      for (let i = 0; i <= rows; i++)
+        for (let j = 0; j <= cols; j++) {
+          const k = i * step + j;
+          bank(across((sx * j) / cols), (sz * 128 * i) / rows, p);
+          p.toArray(points, k * 3);
+          if (i && j) {
+            const s = k - step - 1;
+            if (order) triangles.push(s, s + step, k, s, k, s + 1);
+            else triangles.push(s, k, s + step, s, s + 1, k);
+          }
+        }
+      const mesh = new BufferGeometry();
+      const position = new Float32BufferAttribute(points, 3);
+      mesh.setAttribute('position', position);
+      mesh.setIndex(triangles);
+      mesh.computeVertexNormals();
+      const normal = mesh.getAttribute('normal');
+      const ao = new Float32Array(position.count);
+      // Bent ledges darken the rock beneath them. Sample the same triangles
+      // that will be rendered when placing the roots of trees on each slope.
+      const roots: number[] = [];
+      const info: number[] = [];
+      const infoGrid: number[] = [];
+      for (let i = 0; i <= rows; i++)
+        for (let j = 0; j <= cols; j++) {
+          const k = i * step + j;
+          p.fromBufferAttribute(position, k);
+          n.fromBufferAttribute(normal, k);
+          let shadow = 0;
+          for (const d of [-1, 1, step, -step, -step - 1, step + 1]) {
+            if (k + d < 0 || k + d >= position.count) continue;
+            a.fromBufferAttribute(position, k + d).sub(p);
+            shadow += Math.max(0, n.dot(a) / Math.max(a.length(), 0.001));
+          }
+          ao[k] = Math.max(0.25, 1 - shadow * 0.26);
+          const r = Math.hypot(p.x, p.z + 35);
+          if (!i || !j || r > (low ? 492 : 655) || p.y < riverY + 0.6) continue;
+          if (
+            (Math.abs(p.x) < 19 && p.z >= -108 && p.z <= 17) ||
+            (p.x > -66 && p.x < 117 && p.z < -113 && p.z > -215) ||
+            (p.z > 24 && p.z < 79 && Math.abs(p.x) < 56) ||
+            (p.z > -25 && westernWards.some(([cx, cz, radius]) => Math.hypot(p.x - cx, p.z - cz) < radius)) ||
+            (p.z < -50 && Math.abs(p.x - 20.6) < 3.21) ||
+            (p.z > -18 && Math.abs(p.x + 28) < 2.42)
+          )
+            continue;
+          const patch = noise(p.x * 0.03, p.z * 0.043);
+          if (patch < -0.56 || n.y < 0.43) continue;
+          a.fromBufferAttribute(position, k - step).sub(p);
+          b.fromBufferAttribute(position, k - step - 1).sub(p);
+          n.crossVectors(a, b).multiplyScalar(order ? 1 : -1);
+          const area = Math.abs(n.y);
+          if (area < n.length() * 0.39) continue;
+          const density = (0.91 + patch) * (low ? 0.046 : 0.073);
+          const count = Math.min(6, Math.floor(random() + area * density));
+          for (let m = 0; m < count; m++) {
+            const t = Math.sqrt(random());
+            const w = random();
+            const height = (1.89 + 5.19 * random()) * (0.83 + Math.min(1, r / 198));
+            n.copy(p)
+              .addScaledVector(a, t * w)
+              .addScaledVector(b, t * (1 - w));
+            n.y -= 0.094 * height;
+            roots.push(n.x, n.y, n.z);
+            infoGrid.push(k);
+            info.push(height, Math.floor(random() * 8), ao[k]);
+          }
+        }
+      // Bake short-range canopy occlusion onto the terrain. The canopy
+      // shares the sample grid, so a small patch around each root suffices.
       for (let k = 0; k < roots.length; k += 3) {
-        p.fromArray(roots, k);
-        if (near !== (Math.hypot(p.x, p.z + 35) < 241)) continue;
-        anchors.push(p.x, p.y, p.z);
-        species.push(info[k], info[k + 1], info[k + 2]);
-        bounds.expandByPoint(p);
+        const radius = info[k] * 0.46;
+        const x = roots[k],
+          z = roots[k + 2];
+        const center = infoGrid[k / 3];
+        const span = Math.min(6, Math.ceil(radius));
+        for (let j = -span; j <= span; j++)
+          for (let i = -span; i <= span; i++) {
+            const index = center + j * step + i;
+            if (index < 0 || index >= position.count) continue;
+            const dx = position.getX(index) - x;
+            const dz = position.getZ(index) - z;
+            const d2 = (dx * dx + dz * dz) / (radius * radius);
+            if (d2 < 1) ao[index] = Math.max(0.23, ao[index] * (0.46 + 0.54 * d2));
+          }
       }
-      if (!anchors.length) continue;
-      const grove = new Mesh(trees(anchors, species, bounds, near), foliage);
-      grove.name = 'Fir and spruce';
-      grove.renderOrder = 120;
-      land.add(grove);
+      mesh.setAttribute('exposure', new Float32BufferAttribute(ao, 1));
+      const tile = new Mesh(mesh, masonry);
+      tile.name = 'Schist and moss';
+      tile.renderOrder = 110;
+      land.add(tile);
+      // Outer trees are visible from the side only. Omitting the overhead
+      // crown there avoids drawing a degenerate quad for every distant fir.
+      for (const near of [true, false]) {
+        const anchors = [];
+        const species = [];
+        const bounds = new Box3();
+        for (let k = 0; k < roots.length; k += 3) {
+          p.fromArray(roots, k);
+          if (near !== Math.hypot(p.x, p.z + 35) < 241) continue;
+          anchors.push(p.x, p.y, p.z);
+          species.push(info[k], info[k + 1], info[k + 2]);
+          bounds.expandByPoint(p);
+        }
+        if (!anchors.length) continue;
+        const grove = new Mesh(trees(anchors, species, bounds, near), foliage);
+        grove.name = 'Fir and spruce';
+        grove.renderOrder = 120;
+        land.add(grove);
+      }
     }
-  }
   return { land, rock: masonry };
 }

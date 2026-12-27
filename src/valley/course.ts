@@ -3,6 +3,7 @@ import {
   Float32BufferAttribute,
   Group,
   Mesh,
+  PlaneGeometry,
   ShaderMaterial,
   SphereGeometry,
   type Texture
@@ -84,6 +85,7 @@ export function escarpment(rock: ShaderMaterial, low: boolean) {
 
 function flight(batch: Batch) {
   const ball = new SphereGeometry(1, 10, 7);
+  const flag = new PlaneGeometry(2.08, 2.54, 6, 7);
   const stone = 0x879098;
   const slate = 0x464852;
   const gold = 0xc99243;
@@ -102,11 +104,7 @@ function flight(batch: Batch) {
   const standard = (x: number, y: number, z: number) => {
     batch.rod('brass', [x, y - 0.56, z], [x, y + 5.65, z], 0.091, 6, gold);
     batch.rod('brass', [x, y + 5.5, z], [x, y + 6.2, z], 0.24, 6, gold, 0.012);
-    batch.box('black', [x + 1, y + 4.03, z], [2, 2.56, 0.1], 0, 0x101627);
-    for (const side of [-1, 1]) {
-      batch.beam('brass', [x + 1, y + 3.8, z + 0.08], [x + 1 + 0.71 * side, y + 4.37, z + 0.08], 0.25, 0.09, 0, gold);
-    }
-    batch.box('brass', [x + 1, y + 3.7, z + 0.09], [0.17, 1.2, 0.1], 0, gold);
+    batch.put(flag, 'black', [x + 1.09, y + 4.08, z]);
     batch.rod('brass', [x, y + 5.38, z], [x + 2.23, y + 5.38, z], 0.082, 5, gold);
   };
   for (const [i, bottom] of [4.6, 13.4, 23.9, 39.1].entries()) {
@@ -124,17 +122,24 @@ function flight(batch: Batch) {
     }
     for (let n = 0; n < 7; n++) {
       const a = (n - 3) * 0.51;
-      batch.beam('stone', [x + 2.5 * Math.sin(a), bottom - 9.8, z + 2.5 * Math.cos(a)],
-        [x + 4.89 * Math.sin(a), bottom - 3, z + 4.89 * Math.cos(a)], 0.43, 0.54, 0, 0x707780);
+      batch.beam(
+        'stone',
+        [x + 2.5 * Math.sin(a), bottom - 9.8, z + 2.5 * Math.cos(a)],
+        [x + 4.89 * Math.sin(a), bottom - 3, z + 4.89 * Math.cos(a)],
+        0.43,
+        0.54,
+        0,
+        0x707780
+      );
     }
     batch.rod('granite', [x, bottom - 3.02, z], [x, bottom + 0.4, z], 4.59, 18, 0x4a5559);
     batch.rod('stone', [x, bottom - 0.95, z], [x, bottom - 0.67, z], 4.94, 18, 0x69757e);
     batch.rod('granite', [x, bottom - 3.26, z], [x, bottom - 2.57, z], 5.14, 12, stone);
     for (let k = 0; k < 17; k++) {
-      const a = (k + 0.5) * Math.PI / 17;
+      const a = ((k + 0.5) * Math.PI) / 17;
       const u = x + side * 3.45 * Math.sin(a);
       const v = z + 3.45 * Math.cos(a);
-      const y = bottom + 5.2 * k / 16;
+      const y = bottom + (5.2 * k) / 16;
       const h = y - bottom + 3;
       batch.box('granite', [u, y - h * 0.5, v], [1.04, h, 3.1], 0, k % 2 ? 0x627180 : 0x536171, [0, side * a, 0]);
       batch.box('stone', [u, y - 0.17, v], [1.08, 0.34, 3.24], 0, stone, [0, side * a, 0]);
@@ -168,18 +173,32 @@ function flight(batch: Batch) {
   const arc = 2 * (Math.PI - opening);
   for (let j = 0; j < 32; j++) {
     const a = opening + ((j + 0.5) * arc) / 32;
-    wheel.box('timber', [-3.2 * Math.cos(a), 3.2 * Math.sin(a), 0], [0.19, 3.2 * arc / 32 - 0.019, 3.6],
-      0, j % 2 ? wood : 0x72533c, [0, 0, -a]);
+    wheel.box(
+      'timber',
+      [-3.2 * Math.cos(a), 3.2 * Math.sin(a), 0],
+      [0.19, (3.2 * arc) / 32 - 0.019, 3.6],
+      0,
+      j % 2 ? wood : 0x72533c,
+      [0, 0, -a]
+    );
   }
   for (const z of [1.86, -1.86]) {
     for (const side of [-1, 1]) {
       batch.beam('timber', [34.55 + side * 3.67, -1.59, z * 1.32], [34.55, 5.28, z * 1.32], 0.41, 0.44, 0, wood);
-      batch.beam('timber', [34.55 + side * 3.67, -1.59, z * 1.32], [34.55 + side * 3.67, -1.59, -9.61], 0.51, 0.61, 0, dark);
+      batch.beam(
+        'timber',
+        [34.55 + side * 3.67, -1.59, z * 1.32],
+        [34.55 + side * 3.67, -1.59, -9.61],
+        0.51,
+        0.61,
+        0,
+        dark
+      );
     }
     wheel.hoop('timber', [0, 0, z], 3.2, 0.31, [0, 0, 0], 28, 5, wood);
     wheel.hoop('brass', [0, 0, z * 1.14], 3.2, 0.086, [0, 0, 0], 28, 4, gold);
     for (let k = 0; k < 10; k++) {
-      const a = k * Math.PI / 5;
+      const a = (k * Math.PI) / 5;
       wheel.beam('timber', [0, 0, z], [3.16 * Math.sin(a), 3.16 * Math.cos(a), z], 0.25, 0.3, 0, dark);
     }
   }
@@ -241,20 +260,28 @@ function flight(batch: Batch) {
   }
   standard(7.2, 44.3, -25.3);
   for (let j = 0; j <= 10; j++) {
-    const theta = (j + 0.5) * A / 11;
-    batch.box('timber', [20.88 + 5.21 * Math.sin(theta), 49.51 - 5.21 * Math.cos(theta), -27.6],
-      [0.79, 0.45, 4.88], 0, wood, [0, 0, theta]);
+    const theta = ((j + 0.5) * A) / 11;
+    batch.box(
+      'timber',
+      [20.88 + 5.21 * Math.sin(theta), 49.51 - 5.21 * Math.cos(theta), -27.6],
+      [0.79, 0.45, 4.88],
+      0,
+      wood,
+      [0, 0, theta]
+    );
   }
   batch.box('timber', [26.09, 50.34, -27.6], [0.45, 1.78, 4.88], 0, wood);
   pier(33.2, 51.1, -27.6, 14.2, 11);
   standard(28, 51.1, -22.43);
   standard(39.2, 51.1, -22.43);
+  flag.dispose();
   return wheel;
 }
 
 function merge(batch: Batch, material: ShaderMaterial) {
   const positions: number[] = [];
   const colors: number[] = [];
+  const fabric: number[] = [];
   const normals: number[] = [];
   const indices: number[] = [];
   for (const [name, buffer] of batch.streams) {
@@ -262,6 +289,7 @@ function merge(batch: Batch, material: ShaderMaterial) {
     for (const i of buffer.index) indices.push(i + start);
     for (const p of buffer.pos) positions.push(p);
     for (const v of buffer.nrm) normals.push(v);
+    for (const uv of buffer.uv) fabric.push(name === 'black' ? uv : -1);
     const gain = name === 'light' ? 3.7 : 1;
     for (const c of buffer.colors) colors.push(c * gain);
   }
@@ -269,11 +297,12 @@ function merge(batch: Batch, material: ShaderMaterial) {
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
   geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new Float32BufferAttribute(fabric, 2));
   geometry.setIndex(indices);
   return new Mesh(geometry, material);
 }
 
-export function course(weather: Weather, cliff: Texture) {
+export function course(weather: Weather, cliff: Texture, stonework: Texture) {
   const group = new Group();
   group.name = 'The Gauntlet';
   group.position.set(...base);
@@ -281,27 +310,43 @@ export function course(weather: Weather, cliff: Texture) {
   const batch = new Batch();
   const wheel = flight(batch);
   const material = new ShaderMaterial({
-    uniforms: { ...weather, cliff: { value: cliff } },
+    uniforms: { ...weather, cliff: { value: cliff }, stonework: { value: stonework } },
     vertexColors: true,
     vertexShader: /* glsl */ `
       varying vec3 vWorld, vLight;
+      varying vec2 vFlag;
+      uniform float weatherTime, wind;
       void main() {
         vec3 n = mat3(modelMatrix)*normal;
         vec3 bounce = vec3(.19,.31,.48)*(.82+.66*n.y);
         vec3 direct = vec3(.61,.63,.59)*max(0.,dot(n,normalize(vec3(.48,.73,.17))));
         vLight = color.r>1. ? color : color*(bounce+direct);
         vWorld = (modelMatrix * vec4(position,1.)).xyz;
+        vFlag = uv;
+        if (uv.x>=0.) {
+          float t = weatherTime*3.24+vWorld.x*.41;
+          float flutter = sin(t+uv.y*5.8+uv.x*3.2);
+          float wave = sin(t*1.6+uv.y*4.9-uv.x*3.35);
+          float loose = 1.-uv.y;
+          vWorld += vec3(.68*wind+.085*flutter,.24*abs(wind)+.12*wave,.47*flutter+.28*wave)*loose;
+          vLight = vec3(.91+.21*wave);
+        }
         gl_Position = projectionMatrix*viewMatrix*vec4(vWorld,1.);
       }
     `,
     fragmentShader: /* glsl */ `
       ${atmosphere}
       varying vec3 vWorld, vLight;
-      uniform sampler2D cliff;
+      varying vec2 vFlag;
+      uniform sampler2D cliff, stonework;
       void main() {
         vec3 block = texture2D(cliff,vWorld.xy*.076+vWorld.z*.039).rgb;
         float grain = clamp(1.+3.8*(block.r-.5)+2.1*(block.b-.5),.44,1.52);
         vec3 base = vLight*grain;
+        if (vFlag.x>=0.) {
+          vec3 crest = texture2D(stonework,vec2(.75,.5)+.25*(.03+.94*vFlag)).rgb;
+          base = vLight*crest*crest;
+        }
         gl_FragColor = vec4(aerialPerspective(base,vWorld),1.);
         ${finish}
       }

@@ -1,8 +1,11 @@
 import { DROP, LENGTH } from '../crossing';
 
 export const riverY = -DROP;
-export const riverZ = (x: number) => -LENGTH / 2 + 2.45 * Math.sin(x * 0.085) + 0.92 * Math.sin(x * 0.19)
-  + 10 * Math.sin(x * 0.028) * smooth(18, 104, Math.abs(x));
+export const riverZ = (x: number) =>
+  -LENGTH / 2 +
+  2.45 * Math.sin(x * 0.085) +
+  0.92 * Math.sin(x * 0.19) +
+  10 * Math.sin(x * 0.028) * smooth(18, 104, Math.abs(x));
 export const riverWidth = (x: number) => 10.4 + 1.84 * Math.cos(x * 0.16) + 1.18 * Math.sin(x * 0.41);
 export const across = (u: number) => u * (79 + 170 * u ** 2 + 979 * u ** 8);
 

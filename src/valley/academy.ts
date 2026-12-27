@@ -86,8 +86,18 @@ function decode(bytes: Uint8Array) {
 // The approach behind the roll-call turret. Bays use the very same
 // limestone, glass and slate atlas as the southern halls across the gorge.
 function northernWard() {
-  const stone = 0, trim = 1, window = 2, slit = 3, chapel = 4, roof = 5, gate = 6;
-  const slate = 9, brass = 10, rose = 12, gallery = 14, base = 15;
+  const stone = 0,
+    trim = 1,
+    window = 2,
+    slit = 3,
+    chapel = 4,
+    roof = 5,
+    gate = 6;
+  const slate = 9,
+    brass = 10,
+    rose = 12,
+    gallery = 14,
+    base = 15;
   type Point = [number, number, number];
   const pos: number[] = [];
   const tile: number[] = [];
@@ -98,13 +108,14 @@ function northernWard() {
   function quad(a: Point, b: Point, c: Point, d: Point, slot: number, u = 1, v = 1, shade = 1) {
     const n = pos.length / 3;
     const phase = random();
-    const nx = b[2] - a[2], nz = a[0] - b[0];
+    const nx = b[2] - a[2],
+      nz = a[0] - b[0];
     const side = (0.74 * nx - 0.17 * nz) / Math.max(Math.hypot(nx, nz), 0.01);
     const exposure = shade * (0.37 + 0.27 * side) * (0.9 + phase * 0.17);
     for (const [i, p] of [a, b, c, d].entries()) {
       pos.push(...p);
       tile.push(i === 1 || i === 2 ? u : 0, i > 1 ? v : 0, slot, phase);
-      const value = Math.sqrt(exposure * (i > 1 ? 1 : 0.62) / 2.75);
+      const value = Math.sqrt((exposure * (i > 1 ? 1 : 0.62)) / 2.75);
       light.push(value, value, value);
     }
     index.push(n, n + 1, n + 2, n + 2, n + 3, n);
@@ -119,7 +130,8 @@ function northernWard() {
     const sy = slot === chapel ? 7.8 : slot === gallery ? 5.7 : 4.37;
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
-      const a = corners[i], b = corners[j];
+      const a = corners[i],
+        b = corners[j];
       const u = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) / sx));
       const v = Math.max(1, Math.round((y - a[1]) / sy));
       quad(a, b, top[j], top[i], slot, u, v, shade);
@@ -128,14 +140,26 @@ function northernWard() {
   }
 
   function block(x: number, z: number, w: number, d: number, y: number, h: number, slot: number, shade = 1) {
-    const a = w / 2, b = d / 2;
-    ring([[x + a, y, z - b], [x - a, y, z - b], [x - a, y, z + b], [x + a, y, z + b]], y + h, slot, 1, shade);
+    const a = w / 2,
+      b = d / 2;
+    ring(
+      [
+        [x + a, y, z - b],
+        [x - a, y, z - b],
+        [x - a, y, z + b],
+        [x + a, y, z + b]
+      ],
+      y + h,
+      slot,
+      1,
+      shade
+    );
   }
 
   function tower(x: number, z: number, r: number, top: number, spire: number, bays = 12) {
     function tier(radius: number, y: number, h: number, slot: number, taper = 1, shade = 1) {
       const corners = Array.from({ length: bays }, (_, i): Point => {
-        const a = (i + 0.5) * 2 * Math.PI / bays;
+        const a = ((i + 0.5) * 2 * Math.PI) / bays;
         return [x + radius * Math.sin(a), y, z + radius * Math.cos(a)];
       });
       ring(corners, y + h, slot, taper, shade);
@@ -156,7 +180,7 @@ function northernWard() {
       tier(r * 0.098, top + spire * 0.95, 1.21, brass, 0.024);
     } else {
       for (let i = 0; i < bays; i++) {
-        const a = i * 2 * Math.PI / bays;
+        const a = (i * 2 * Math.PI) / bays;
         block(x + r * Math.sin(a), z + r * Math.cos(a), 0.85, 0.82, top, 0.98, trim);
       }
     }
@@ -166,11 +190,20 @@ function northernWard() {
     block(x, z, w, d, -12, 16, stone);
     block(x, z, w, d, 4, top - 4, style);
     block(x, z, w + 0.49, d + 0.49, top - 0.44, 0.51, trim);
-    const left = x - w * 0.5 - 0.45, right = x + w * 0.5 + 0.45;
+    const left = x - w * 0.5 - 0.45,
+      right = x + w * 0.5 + 0.45;
     for (const side of [-1, 1]) {
       const edge = z + side * (d * 0.5 + 0.51);
-      quad([left, top, edge], [right, top, edge], [right - 2.6, top + rise, z], [left + 2.6, top + rise, z],
-        roof, w / 4.2, rise / 4.2, 1.23);
+      quad(
+        [left, top, edge],
+        [right, top, edge],
+        [right - 2.6, top + rise, z],
+        [left + 2.6, top + rise, z],
+        roof,
+        w / 4.2,
+        rise / 4.2,
+        1.23
+      );
       const end = side < 0 ? left : right;
       const apex: Point = [end - side * 2.6, top + rise, z];
       quad([end, top, z - d * 0.5 - 0.51], [end, top, z + d * 0.5 + 0.51], apex, apex, roof, d / 4.2, rise / 4.2);
@@ -301,7 +334,11 @@ export async function academy(weather: Weather, low: boolean) {
   });
   // Bring the western gate down to the training terraces, above the
   // courtyard. The two other wards stand across the water, on the north.
-  facades[0].translate(-175, 130, 220).rotateY(Math.PI / 9).scale(0.78, 0.575, 0.78).translate(49, 1.94, -179);
+  facades[0]
+    .translate(-175, 130, 220)
+    .rotateY(Math.PI / 9)
+    .scale(0.78, 0.555, 0.78)
+    .translate(49, 1.94, -179);
   facades[1].rotateY(Math.PI).scale(0.73, 0.77, 0.73).translate(147, 85, -33);
   facades[2].scale(0.74, 0.76, 0.74).translate(-241, 94, -49);
   facades.forEach((geometry, i) => {
@@ -316,5 +353,5 @@ export async function academy(weather: Weather, low: boolean) {
   ward.name = 'The northern gatehouse';
   ward.renderOrder = 91;
   group.add(ward);
-  return group;
+  return { wards: group, stonework };
 }

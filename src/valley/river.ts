@@ -1,11 +1,4 @@
-import {
-  BufferGeometry,
-  Float32BufferAttribute,
-  Group,
-  Mesh,
-  ShaderMaterial,
-  type Texture
-} from 'three';
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, ShaderMaterial, type Texture } from 'three';
 
 import { atmosphere, finish, type Weather } from './atmosphere';
 import { across, lips, riverWidth, riverY, riverZ, smooth } from './water';
@@ -18,7 +11,7 @@ function boulders() {
   const rocks = [];
   for (let i = 0; i < 80; i++) {
     const x = (random() - 0.5) * 250;
-    const side = (i % 2 ? 1 : -1);
+    const side = i % 2 ? 1 : -1;
     const z = riverZ(x) + side * riverWidth(x) * (0.52 + 0.66 * random());
     const radius = 0.29 + 1.33 * random();
     rocks.push({ x, z, radius });
@@ -46,7 +39,7 @@ function boulders() {
     const tint = 0.79 + 0.49 * random();
     for (let level = 0; level < 3; level++) {
       for (let j = 0; j < sides; j++) {
-        const a = angle + 2 * Math.PI * (j + 0.34 * random()) / sides;
+        const a = angle + (2 * Math.PI * (j + 0.34 * random())) / sides;
         const r = radius * (1.54 - 0.43 * level) * (0.76 + 0.42 * random());
         const x1 = Math.cos(a) * r;
         const z1 = Math.sin(a) * r;
@@ -55,7 +48,7 @@ function boulders() {
         light.push(tint * (0.41 + 0.29 * level));
         if (level > 0) {
           const k = first + (level - 1) * sides + j;
-          const next = first + (level - 1) * sides + (j + 1) % sides;
+          const next = first + (level - 1) * sides + ((j + 1) % sides);
           indices.push(k, k + sides, next, next, k + sides, next + sides);
         }
       }
@@ -63,7 +56,7 @@ function boulders() {
     const cap = positions.length / 3;
     positions.push(x, riverY + top, z);
     light.push(tint);
-    for (let j = 0; j < sides; j++) indices.push(cap, cap - sides + (j + 1) % sides, cap - sides + j);
+    for (let j = 0; j < sides; j++) indices.push(cap, cap - sides + ((j + 1) % sides), cap - sides + j);
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
