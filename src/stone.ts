@@ -26,28 +26,44 @@ export async function materials(low: boolean) {
   };
   const mat = {} as Kit['mat'];
   const make = (p: T.MeshStandardMaterialParameters) => new T.MeshStandardMaterial({ vertexColors: true, ...p });
-  await Promise.all((['stone', 'granite', 'cobble', 'timber', 'iron'] as const).map(async key => {
-    const name = key === 'iron' ? 'forge' : key;
-    const [map, normalMap] = await Promise.all([mapFor(name), mapFor(name, true)]);
-    const metal = key === 'iron';
-    mat[key] = make({
-      map, normalMap, color: metal ? 0x584f4a : key === 'timber' ? 0xa3846b : 0xc3cede,
-      roughness: metal ? .38 : .59, metalness: metal ? .8 : .04,
-      normalScale: new T.Vector2(.72, .72)
-    });
-  }));
+  await Promise.all(
+    (['stone', 'granite', 'cobble', 'timber', 'iron'] as const).map(async key => {
+      const name = key === 'iron' ? 'forge' : key;
+      const [map, normalMap] = await Promise.all([mapFor(name), mapFor(name, true)]);
+      const metal = key === 'iron';
+      mat[key] = make({
+        map,
+        normalMap,
+        color: metal ? 0x584f4a : key === 'timber' ? 0xa3846b : 0xc3cede,
+        roughness: metal ? 0.38 : 0.59,
+        metalness: metal ? 0.8 : 0.04,
+        normalScale: new T.Vector2(0.72, 0.72)
+      });
+    })
+  );
+  mat.granite.color.set(0xacbed6);
+  mat.granite.normalScale.set(0.47, 0.47);
+  mat.granite.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `
+      #include <map_fragment>
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.27,.55,.18))),.65)*vec3(.87,.94,1.05);
+    `
+    );
+  };
   mat.brass = mat.iron.clone();
   mat.brass.color.set(0xffda87);
-  mat.brass.metalness = .67;
-  mat.brass.roughness = .32;
-  mat.black = make({ color: 0x0d1116, roughness: .72 });
+  mat.brass.metalness = 0.67;
+  mat.brass.roughness = 0.32;
+  mat.black = make({ color: 0x0d1116, roughness: 0.72 });
   mat.light = make({ color: 0xffe5a3, emissive: 0xff9b47, emissiveIntensity: 1.14 });
   mat.slate = mat.stone.clone();
   mat.slate.color.set(0x667487);
-  mat.slate.roughness = .38;
+  mat.slate.roughness = 0.38;
   mat.lip = mat.stone.clone();
-  mat.lip.normalScale.set(.5, .5);
-  mat.lip.roughness = .3;
+  mat.lip.normalScale.set(0.5, 0.5);
+  mat.lip.roughness = 0.3;
   return { mat };
 }
 

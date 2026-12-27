@@ -8,7 +8,7 @@ Alpine terrain adapted from swissALTI3D, ©swisstopo. Elevations are combined an
 
 https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices
 
-Poly Haven (CC0 1.0) supplied the source scans for Cliff Side by James Ray Cock, Jenelle van Heerden and Dario Barresi, Rough Wood and Cobblestone Large 01 by Rob Tuytel, Granite Wall by Dimitrios Savva, Rusty Metal 02 by Rob Tuytel and Rock 01 by Rob Tuytel.
+Poly Haven (CC0 1.0) supplied the source scans for Dark Rock 02 by Amal Kumar, Cliff Side by James Ray Cock, Jenelle van Heerden and Dario Barresi, Rough Wood and Cobblestone Large 01 by Rob Tuytel, Granite Wall by Dimitrios Savva, Rusty Metal 02 by Rob Tuytel and Rock 01 by Rob Tuytel.
 
 MakeHuman Community assets by Manuel Bastioni and contributors provided the base topology and skin detail. Faceunits 01 by Mika Suominen supplied facial targets (CC0 1.0).
 
