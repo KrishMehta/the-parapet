@@ -1,6 +1,22 @@
 import * as T from 'three';
 
 import { clamp, smooth, height, hand, GRADE, JACK_START, LENGTH, RISE, START, mix, type Crossing } from './crossing';
+import {
+  paces,
+  march,
+  advance,
+  withdraw,
+  emerge,
+  salute,
+  court,
+  launch,
+  launchStep,
+  leadStride,
+  jackJoin,
+  jackStride,
+  pursue,
+  pursueStep
+} from './footwork';
 import { reflectRider } from './reflection';
 import { createRider, pullPose, type Rider, type RiderPose } from './rider';
 import { LANDING_OFFSET, REST_PITCH, CHASE_FOV, type View, type Look } from './camera';
@@ -78,26 +94,6 @@ function climbing(t: number) {
   return { leftFoot: boot(true), rightFoot: boot(false), phase: step * Math.PI };
 }
 
-// Sample the company by distance. A foot in stance stays on one world point
-// while the other swings between adjacent placements. Stop on the landing.
-function march(d: number, step = 0.582, finish = Infinity, across = (distance: number) => 0) {
-  const cycle = d / step + 0.5;
-  const stance = Math.floor(cycle);
-  const t = cycle - stance;
-  const foot = (side: number) => {
-    const planted = side === (stance % 2 === 0 ? -1 : 1);
-    const from = Math.min(finish, (stance - (planted ? 0 : 1)) * step);
-    const to = Math.min(finish, (stance + (planted ? 0 : 1)) * step);
-    const distance = mix(from, to, smooth(t));
-    return {
-      x: across(distance) + side * (0.057 + 0.029 * ease(distance, LENGTH, LENGTH + 1.4)),
-      y: height(distance) + (planted ? 0 : 0.083 * Math.sin(Math.PI * t) * clamp((to - from) / step)),
-      z: -distance
-    };
-  };
-  return { leftFoot: foot(-1), rightFoot: foot(1), phase: cycle * Math.PI };
-}
-
 function takeStep(camera: T.PerspectiveCamera, yaw: number, pitch: number, fov: number) {
   camera.rotation.set(clamp(pitch, -Math.PI / 2, 1.49), yaw, 0, 'YXZ');
   camera.fov = fov;
@@ -150,16 +146,21 @@ export async function company(scene: T.Scene, low: boolean) {
 
   function crossingAhead(dt: number, d: number, speed: number, wind: number, end: number) {
     const sidestep = smooth((d - LENGTH) / 4);
-    const turn = ease(end, 0.25, 1.63);
-    const arrival = Math.min(d, LENGTH + 5.85);
-    const velocity = arrival < LENGTH + 5.85 ? speed : 0;
-    actor(rhi, dt, -0.78 * sidestep, arrival, turn * (-Math.PI + 0.37), {
+    const u = clamp((end - 0.55) / 1.37);
+    const turn = smooth(u);
+    const arrival = Math.min(d, court);
+    const velocity = arrival < court ? speed : 0;
+    const contacts =
+      arrival < court
+        ? march(arrival, leadStride, a => -0.78 * smooth((a - LENGTH) / 4), undefined, court)
+        : paces(u, 5, salute, -1);
+    actor(rhi, dt, -0.78 * sidestep, arrival, salute(u).yaw, {
       state: turn > 0 ? 'greet' : d < LENGTH ? 'balance' : velocity ? 'move' : 'idle',
       speed: velocity,
       wind,
       slope: d < LENGTH ? Math.atan(GRADE) : 0,
       progress: turn,
-      ...(velocity ? march(arrival, 0.586, LENGTH + 5.85, a => -0.78 * smooth((a - LENGTH) / 4)) : {}),
+      ...contacts,
       balance: 0.22 * wind
     });
   }
@@ -172,31 +173,43 @@ export async function company(scene: T.Scene, low: boolean) {
       waiting(dt, t);
       const trade = clamp((t - 2.2) / 4.4);
       const toFloor = ease(t, 0, 2.17);
-      const approach = ease(t, 6.8, 8.71);
-      const emerge = ease(t, 13.21, 15.64);
+      const approach = clamp((t - 6.61) / 1.74);
+      const toOpening = clamp((t - 13.21) / 2.43);
+      const atOpening = smooth(toOpening);
       const kneel = ease(t, 2.25, 3.67) * (1 - ease(t, 5.53, 6.72));
-      const z = mix(6.24, 3.53, Math.min(1, t / 2.2)) - approach * 1.39 - emerge * (2.14 + START);
+      const z = t < 2.2 ? mix(6.24, 3.53, t / 2.2) : -(toOpening ? emerge(toOpening) : advance(approach)).d;
       const h = Math.min(0, ((4.59 - z) * 0.166) / 0.3);
       const pose: RiderPose =
         t < 2.2
           ? { state: 'move', speed: 1.26, untraded: true, ...climbing(t) }
           : t < 6.61
             ? { state: 'exchange', progress: trade }
-            : { state: 'move', speed: 1.14 * Math.sin(approach * Math.PI) + 0.43 * Math.sin(emerge * Math.PI) };
+            : {
+                state: 'move',
+                speed: 1.19 * Math.sin(approach * Math.PI) + 0.41 * Math.sin(toOpening * Math.PI),
+                ...(toOpening
+                  ? paces(toOpening, 4, emerge, 1, undefined, side => ({
+                      x: side * 0.07,
+                      y: 0,
+                      z: -START + side * 0.04
+                    }))
+                  : paces(approach, 4, advance))
+              };
       hero.setFirstPerson(view === 'first');
       actor(hero, dt, 0, -z, 0, pose, h);
-      const withdraw = ease(t, 6.6, 8.45);
-      const start = ease(t, 12.3, 13.06);
-      const step = Math.max(0, t - 12.71);
-      const lead = step * 1.96 - 0.69;
-      if (lead >= 0) crossingAhead(dt, lead, 1.96, 0.09, 0);
+      const u = clamp((t - 6.61) / 1.84);
+      // Accelerate from rest to walking pace over the last two steps.
+      const lead = (t - 12.71) * 1.96 - 0.69;
+      const start = clamp(0.5 + (lead + 0.69) / (2 * 0.69 + leadStride));
+      const mark = start ? launch(start) : withdraw(u);
+      if (lead >= leadStride * 0.5) crossingAhead(dt, lead, 1.96, 0.09, 0);
       else
         actor(
           rhi,
           dt,
-          0.63 * withdraw * (1 - start),
-          -2.48 + withdraw * 1.79 + step * 1.96,
-          Math.PI * (1 - ease(t, 6.6, 7.44)),
+          mark.x,
+          mark.d,
+          mark.yaw,
           t < 6.61
             ? {
                 state: 'exchange',
@@ -209,9 +222,11 @@ export async function company(scene: T.Scene, low: boolean) {
               }
             : {
                 state: 'move',
-                speed: 1.52 * Math.sin(withdraw * Math.PI) + start * 1.96,
+                speed: 1.64 * Math.sin(u * Math.PI) + start * 1.96,
+                ...(start ? launchStep(start) : paces(u, 7, withdraw, -1)),
+                slope: start ? Math.atan(GRADE) : 0,
                 gaze: {
-                  yaw: 0.23 * withdraw * (1 - start),
+                  yaw: 0.23 * smooth(u) * (1 - start),
                   pitch: -0.41 * ease(t, 10.77, 11.41) * (1 - ease(t, 12.37, 13.06))
                 }
               }
@@ -230,7 +245,7 @@ export async function company(scene: T.Scene, low: boolean) {
           untraded: true,
           state: 'balance',
           speed: pace * clamp(elapsed / 0.48),
-          ...march(distance, 0.441, Infinity, a => 0.25 * ease(a, lip - 0.434, lip)),
+          ...march(distance, 0.441, a => 0.25 * ease(a, lip - 0.434, lip), 0.46),
           slope: Math.atan(GRADE),
           wind: 0.46,
           balance: ease(t, 10.33, 10.72)
@@ -295,19 +310,19 @@ export async function company(scene: T.Scene, low: boolean) {
           (still ? 0.127 : 0.185) * (1 - ease(t, 0.17, 1.82)) -
           1.08 * kneel -
           0.383 * slipLook -
-          (0.042 - REST_PITCH) * emerge;
+          (0.042 - REST_PITCH) * atOpening;
         takeStep(camera, yaw, pitch + look.pitch - REST_PITCH, 72 - (still ? 0 : 6.6 * slipLook));
       } else {
         camera.position.set(
-          0.47 * (toFloor - emerge) + 0.35 * kneel - 1.42 * slipLook + LANDING_OFFSET * emerge,
-          h + 2.04 + 0.35 * kneel + 0.14 * slipLook + 0.05 * emerge,
-          Math.min(8.79, z + 2.56 - 0.33 * kneel + 0.401 * emerge)
+          0.47 * (toFloor - atOpening) + 0.35 * kneel - 1.42 * slipLook + LANDING_OFFSET * atOpening,
+          h + 2.04 + 0.35 * kneel + 0.14 * slipLook + 0.05 * atOpening,
+          Math.min(8.79, z + 2.56 - 0.33 * kneel + 0.401 * atOpening)
         );
         takeStep(
           camera,
-          0.14 * (toFloor - emerge) + 0.22 * kneel + 0.29 * xadenLook - 0.34 * slipLook + look.yaw + back,
-          -0.29 - 0.22 * kneel + look.pitch - REST_PITCH - 0.03 * emerge,
-          58 + (CHASE_FOV - 58) * emerge
+          0.14 * (toFloor - atOpening) + 0.22 * kneel + 0.29 * xadenLook - 0.34 * slipLook + look.yaw + back,
+          -0.29 - 0.22 * kneel + look.pitch - REST_PITCH - 0.03 * atOpening,
+          58 + (CHASE_FOV - 58) * atOpening
         );
       }
       return yaw;
@@ -318,16 +333,17 @@ export async function company(scene: T.Scene, low: boolean) {
       const nearest = sim.distance < 12;
       if (nearest) waiting(dt);
       // When the player sprints from the first step, Rhiannon sprints too.
-      const d = Math.max(5.37 + 1.96 * (waitTime + sim.time), sim.distance + 4.91);
+      const d = Math.max(5.37 + 1.96 * (waitTime + sim.time), sim.distance + 4.91 + 1.96 * end);
       crossingAhead(dt, d, d > sim.distance + 4.92 ? 1.96 : sim.speed, sim.wind, end);
       if (end > 0) return;
-      const moving = sim.jack > -1;
-      const turn = ease(sim.time, JACK_START - 0.7, JACK_START + 0.28);
-      actor(jack, dt, -1.07 * (1 - turn), sim.jack - 1.02 * (1 - turn), -0.41 * (1 - turn), {
+      const turn = clamp((sim.time - JACK_START + 1.08) / (1.08 + (jackJoin + 2.7) / 1.36));
+      const moving = sim.jack >= jackJoin;
+      const jackMark = pursue(turn);
+      actor(jack, dt, jackMark.x, moving ? sim.jack : jackMark.d, jackMark.yaw, {
         untraded: true,
-        state: moving ? 'balance' : turn > 0 ? 'move' : 'idle',
-        speed: sim.jackSpeed,
-        ...(moving ? march(sim.jack, 0.553) : {}),
+        state: moving && sim.jack > -1 ? 'balance' : turn > 0 ? 'move' : 'idle',
+        speed: moving ? sim.jackSpeed : 1.78 * Math.sin(turn * Math.PI),
+        ...(moving ? march(sim.jack, jackStride) : pursueStep(turn)),
         wind: sim.wind,
         slope: sim.jack > 0 ? Math.atan(GRADE) : 0,
         balance: sim.wind * 0.18
@@ -358,13 +374,18 @@ export function arrival(
   const greet = ease(t, 1.12, 2.45);
   const threshold = 1 - ease(t, 0, 1.13);
   const crouch = sim.crouch * (1 - ease(t, 0, 0.42));
-  const d = LENGTH + 4.12 * walk;
-  const x = sim.x * (1 - walk);
-  actor(hero, dt, x, d, 0.38 * greet, {
+  const enter = (u: number) => ({
+    x: sim.x * (1 - u),
+    d: LENGTH + 4.12 * u,
+    yaw: 0.38 * ease(3.5 * (1 - (1 - u) ** (1 / 1.54)), 1.12, 2.45)
+  });
+  const { x, d, yaw } = enter(walk);
+  actor(hero, dt, x, d, yaw, {
     state: 'move',
     crouch,
+    slope: Math.atan(GRADE),
     speed: 1.82 * (1 - clamp(t / 3.5)) ** 0.54,
-    ...march(d, 0.538, LENGTH + 4.12, s => sim.x * clamp(1 - (s - LENGTH) / 4.12))
+    ...paces(walk, 10, enter, sim.feet.leftPlanted ? 1 : -1, side => (side < 0 ? sim.feet.left : sim.feet.right))
   });
   hero.setFirstPerson(view === 'first');
   const spin = look.yaw + (look.back ? Math.PI : 0);

@@ -94,11 +94,13 @@ export function contacts(scene: T.Scene) {
       if (p.z < 4.4) stamp(p.x, p.z, yaw, cap ? 0.45 : 1.12, 1.07, 0.36);
       for (const bone of joints.boots) {
         bone.getWorldPosition(point);
+        const sole = bone.matrixWorld.elements;
+        const angle = Math.atan2(sole[8],sole[10]);
         const rise = point.y - height(-point.z) - 0.088;
         stamp(
-          point.x - 0.052 * Math.sin(yaw),
-          point.z - 0.052 * Math.cos(yaw),
-          yaw,
+          point.x - 0.052 * Math.sin(angle),
+          point.z - 0.052 * Math.cos(angle),
+          angle,
           0.237,
           0.5,
           0.82 * clamp(1 - rise * 8)

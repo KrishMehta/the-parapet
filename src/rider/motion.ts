@@ -224,7 +224,7 @@ export class Motion {
         pitch = Math.atan(rise / 0.19);
         ankle.y += this.support(pitch, 0, side, distance);
       } else ankle.y += bootHeight / cos(slope);
-      return { ankle, pitch, yaw: 0, pole };
+      return { ankle, pitch, yaw: foot.heading === undefined ? 0 : foot.heading - this.group.rotation.y, pole };
     }
     const u = (phase / tau + (side > 0 ? 0.5 : 0) + 100) % 1;
     const duty = min(mix(0.59, 0.337, run), 0.771 * c.cadence / max(speed, 0.01));

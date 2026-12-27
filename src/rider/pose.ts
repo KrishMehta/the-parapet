@@ -3,6 +3,8 @@ export interface Contact {
   x: number;
   y: number;
   z: number;
+  /** Fixed world angle in radians during a planted turn. */
+  heading?: number;
 }
 
 export type RiderState = 'idle' | 'move' | 'balance' | 'reach' | 'hang' | 'pull' | 'fall' | 'greet' | 'exchange';
