@@ -294,7 +294,7 @@ function buttresses(scene: T.Scene, kit: Palette) {
     [12.4, 0.26, 5.24]
   ]) {
     b.put(
-      new T.CylinderGeometry(rad, rad + 0.03, h, 48),
+      new T.CylinderGeometry(rad, rad + 0.03, h, 48, 1, true),
       'slate',
       [0, -d, 5],
       [1, 1, 1],
