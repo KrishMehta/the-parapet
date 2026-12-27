@@ -3,7 +3,9 @@ import * as T from 'three';
 import { arch, barrel, coping, crate, door, facade, lamp, lancet, ledger, spire, springer } from './architecture';
 import { DROP, GRADE, HALF_WIDTH, LENGTH, RISE, height } from './crossing';
 import { mountainLight } from './light';
+import { footSpray } from './precipitation';
 import { wetView } from './reflection';
+import { crossbars } from './standards';
 import { wetStone, wetPaving } from './storm';
 import { A, Batch, materials, random, type XYZ } from './stone';
 
@@ -193,6 +195,7 @@ function tower(scene: T.Scene, kit: Palette) {
     b.rod('brass', [side * 2.13, 4.23, 0.9], [side * 2.13, 4.58, 0.9], 0.082, 6, 0xffffff, 0.05);
   }
 
+  crossbars(b, true);
   ledger(b);
   // Inward-facing benches and expedition stores sit behind the queue.
   for (const side of [-1, 1]) {
@@ -425,6 +428,7 @@ function watchtower(b: Batch, y: number, side: number) {
 function courtyard(scene: T.Scene, kit: Palette) {
   const b = new Batch();
   const y = RISE;
+  crossbars(b, false);
   gate(b, y);
   b.box('granite', [0, y - 22, -82], [22, 43.9, 24], 0, 0x8f99af, [0, 0, 0], [9, 17]);
   b.box('cobble', [0, y - 0.06, -82], [22, 0.12, 24], 0.006, 0xbac9d9, [0, 0, 0], [7, 8]);
@@ -572,12 +576,14 @@ export function buildMasonry(scene: T.Scene, kit: Palette) {
 export async function createCourse(scene: T.Scene, low: boolean) {
   const kit = await materials(low);
   const wet = wetView(scene, low);
-  const damp = wetStone(kit.mat.lip, wet.uniforms, kit.maps);
+  const marks = footSpray();
+  const damp = wetStone(kit.mat.lip, wet.uniforms, kit.maps, marks);
   const paving = wetPaving(kit.mat.cobble, wet.uniforms);
   buildMasonry(scene, kit);
   const light = mountainLight(scene, low);
   return {
     wet,
+    marks,
     update(t: number, distance: number, rain = 1, skyLight = 0) {
       damp(t, rain);
       paving(t, rain);

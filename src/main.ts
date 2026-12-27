@@ -95,7 +95,7 @@ async function start() {
   ]);
   let hero = initial;
   scene.add(hero.group);
-  const weather = storm(scene, low);
+  const weather = storm(scene, low, course.marks);
   const contact = contacts(scene);
   reflections(renderer, scene);
   const lens = photography(renderer, scene, camera, low, course.wet);
@@ -380,7 +380,11 @@ async function start() {
       hang: sim.state === 'hang' || sim.state === 'pull',
       fall: sim.state === 'fall'
     });
-    for (const event of sim.events) sound.play(event);
+    for (const event of sim.events) {
+      if ((event === 'left' || event === 'right') && !prefs.reduced)
+        course.marks.land(event, sim.feet[event], sim.speed, clock);
+      sound.play(event);
+    }
     sim.events.length = 0;
     lens.render({ time: clock, distance, wind, exposure, rain, reduced: prefs.reduced });
     if ((stage === 'crossing' && sim.state === 'lost') || (stage === 'arrival' && timer >= ENDING)) enter('result');

@@ -11,7 +11,7 @@ export function flagTexture(row: number) {
   canvas.width = 384;
   canvas.height = 1024;
   const c = canvas.getContext('2d')!;
-  c.fillStyle = '#17181b';
+  c.fillStyle = '#1f2228';
   c.fillRect(0, 0, 384, 1024);
   c.strokeStyle = '#938162';
   c.lineWidth = 3;
@@ -19,7 +19,34 @@ export function flagTexture(row: number) {
   c.strokeStyle = '#50432d';
   c.lineWidth = 6;
   c.strokeRect(7, 7, 370, 1020);
-  c.fillStyle = '#dfc594';
+  c.strokeStyle = '#967447';
+  c.lineWidth = 2;
+  c.setLineDash([4, 5]);
+  c.strokeRect(26, 23, 332, 1020);
+  c.setLineDash([]);
+  for (const x of [19, 365]) {
+    for (let y = 44; y < 1024; y += 72) {
+      c.strokeStyle = '#cfad6a';
+      c.fillStyle = '#6d4f2d';
+      c.beginPath();
+      c.moveTo(x, y - 14);
+      c.lineTo(x + 6, y);
+      c.lineTo(x, y + 14);
+      c.lineTo(x - 6, y);
+      c.closePath();
+      c.fill();
+      c.stroke();
+    }
+  }
+  const thread = c.createLinearGradient(0, 154, 0, 375);
+  thread.addColorStop(0, '#ffdda0');
+  thread.addColorStop(0.33, '#e8bd75');
+  thread.addColorStop(0.76, '#ae7839');
+  thread.addColorStop(1, '#fbd593');
+  c.fillStyle = thread;
+  c.shadowColor = '#100d08';
+  c.shadowOffsetY = 4;
+  c.shadowBlur = 5;
   c.save();
   c.translate(34, 145);
   c.scale(1.44, 1.44);
@@ -36,7 +63,9 @@ export function flagTexture(row: number) {
   c.lineTo(185, 425);
   c.closePath();
   c.fill();
-  c.fillStyle = '#ad8b54';
+  c.shadowBlur = 0;
+  c.shadowOffsetY = 0;
+  c.fillStyle = '#cea265';
   c.font = '72px Cinzel, Georgia, serif';
   c.textAlign = 'center';
   if (row % 2) {
@@ -61,8 +90,12 @@ export function flagTexture(row: number) {
   let seed = 5654;
   for (let i = 0; i < img.data.length; i += 4) {
     seed = (Math.imul(1664525, seed) + 1013904223) | 0;
-    const v = (seed / 2147483647) * 0.45 + 1;
-    const shade = (i % 8 === 0 ? 0.9 : 1) * v;
+    const x = (i / 4) % 384,
+      y = Math.floor(i / (384 * 4));
+    const fleck = (seed / 2147483647) * 0.231;
+    const hem = 1 - 0.3 * Math.abs(y / 1024 - 0.5);
+    const weave = ((x + y) % 3 === 0 ? 0.806 : 1.05) * ((x - y) % 5 === 0 ? 0.91 : 1);
+    const shade = weave * (hem + fleck + 0.084 * Math.cos(0.137 * x + Math.sin(0.052 * y)));
     for (let j = 0; j < 3; j++) img.data[i + j] *= shade;
   }
   c.putImageData(img, 0, 0);

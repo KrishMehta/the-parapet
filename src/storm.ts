@@ -1,9 +1,9 @@
 import * as T from 'three';
 
-import { flagTexture } from './emblem';
-import { V, random, type StoneMaps } from './stone';
+import { banners } from './standards';
+import { type StoneMaps } from './stone';
 import { clamp, RISE } from './crossing';
-
+import { precipitation, footSpray, type FootSpray } from './precipitation';
 import { wetReflection, type WetView } from './reflection';
 
 const raindrops = /* glsl */ `
@@ -28,12 +28,17 @@ const raindrops = /* glsl */ `
 
 /** The stone is porous, with reflecting pools on the cap and water
  * flowing down its vertical face. Work in metres so the seams line up. */
-export function wetStone(material: T.MeshStandardMaterial, mirror: WetView, maps: StoneMaps) {
+export function wetStone(material: T.MeshStandardMaterial, mirror: WetView, maps: StoneMaps, marks: FootSpray) {
   const clock = { value: 0 };
   const rain = { value: 1 };
   material.customProgramCacheKey = () => 'slate-runoff';
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, mirror, maps, { wetTime: clock, downpour: rain });
+    Object.assign(shader.uniforms, mirror, maps, {
+      wetTime: clock,
+      downpour: rain,
+      leftBoot: marks.left,
+      rightBoot: marks.right
+    });
     shader.vertexShader =
       'varying vec3 cap; varying vec2 ends; attribute vec2 slab;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ncap=position;ends=slab;');
@@ -45,6 +50,15 @@ export function wetStone(material: T.MeshStandardMaterial, mirror: WetView, maps
       varying vec2 ends;
       uniform sampler2D erosion, fissures;
       uniform float wetTime,downpour;
+      uniform vec4 leftBoot, rightBoot;
+      vec2 wake(vec2 p, vec4 hit){
+        float age=wetTime-hit.z;
+        if(age>.45||age<0.) return vec2(0.);
+        vec2 delta=(p-hit.xy)*vec2(1.,.64);
+        float r=length(delta)+.0001;
+        float front=r-.056-age*(.58+.32*hit.w);
+        return delta/r*sin(front*156.)*exp(-abs(front)*53.)*(1.-smoothstep(.0,.45,age))*(.04+.15*hit.w);
+      }
     ` +
       shader.fragmentShader
         .replace(
@@ -77,6 +91,7 @@ export function wetStone(material: T.MeshStandardMaterial, mirror: WetView, maps
         vec2 surface=p+grain*.014;
         vec2 ripple=(ring(surface*7.38,wetTime)+ring(surface.yx*6.04+.38,wetTime+.27).yx)*.28*up*nearby*downpour;
         ripple*=.14+.86*pool;
+        ripple+=(wake(p,leftBoot)+wake(p,rightBoot))*up*(.42+.58*pool);
         float grainLight=clamp((mineral-.21)*1.3,-.18,.17);
         diffuseColor.rgb*=vec3(.65,.724,.832)*(1.16+grainLight-.43*pool)*(.96+.04*edge);
         diffuseColor.rgb*=clamp(1.+(vein-.161)*2.8+(scale.b-.5)*.31-.34*cut,.39,1.36);
@@ -179,110 +194,6 @@ export function wetPaving(material: T.MeshStandardMaterial, mirror: WetView) {
   };
 }
 
-function curtains(scene: T.Scene, low: boolean) {
-  const r = random(8810);
-  const count = low ? 5600 : 14400;
-  const data = new Float32Array(count * 6);
-  const tips = new Float32Array(count * 2);
-  for (let i = 0; i < count; i++) {
-    const p = [r(), r(), r()];
-    data.set(p, i * 6);
-    data.set(p, i * 6 + 3);
-    tips[i * 2 + 1] = 1;
-  }
-  const geo = new T.BufferGeometry();
-  geo.setAttribute('position', new T.BufferAttribute(data, 3));
-  geo.setAttribute('tip', new T.BufferAttribute(tips, 1));
-  const uniforms = { time: { value: 0 }, drift: { value: 0 }, wind: { value: 0 }, amount: { value: 0 } };
-  const mat = new T.ShaderMaterial({
-    uniforms,
-    transparent: true,
-    depthWrite: false,
-    vertexShader: `
-      attribute float tip;
-      uniform float time,drift,wind,amount;
-      varying float alpha;
-      void main(){
-        float speed=10.6+position.x*4.9;
-        vec3 size=vec3(29.,22.,29.);
-        vec3 here=position*size+vec3(drift*(.8+position.z*.42),-time*speed,time*1.75);
-        vec3 p=mod(here-cameraPosition+.5*size,size)-.5*size;
-        float len=.091+.18*position.y;
-        p+=tip*len*vec3(-wind*.8-.13,1.,-.17);
-        vec3 world=cameraPosition+p;
-        float dist=length(p);
-        float inside=step(4.3,world.z)*step(abs(world.x),1.78)*step(world.y,3.98);
-        float nearPlane=smoothstep(.58,1.37,dist);
-        float hide=step(abs(world.x),.24)*step(world.y,-world.z*.05)*step(-70.,world.z)*step(world.z,0.);
-        alpha=amount*(1.-hide)*(1.-inside)*nearPlane*(1.-smoothstep(7.,14.,dist))*(.25+position.z*.36)*(1.-.84*tip);
-        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
-      }
-    `,
-    fragmentShader: `
-      varying float alpha;
-      void main(){gl_FragColor=vec4(.72,.84,.95,alpha);}
-    `
-  });
-  const drops = new T.LineSegments(geo, mat);
-  drops.frustumCulled = false;
-  drops.renderOrder = 8;
-  scene.add(drops);
-  return uniforms;
-}
-
-function banners(scene: T.Scene) {
-  const cloth = new T.CanvasTexture(flagTexture(0));
-  cloth.colorSpace = T.SRGBColorSpace;
-  cloth.anisotropy = 4;
-  const material = new T.MeshStandardMaterial({
-    side: T.DoubleSide,
-    map: cloth,
-    roughness: 0.73,
-    color: 0xe4ddc4
-  });
-  const standards: { g: T.PlaneGeometry; w: number; h: number; seed: number; fixed: boolean }[] = [];
-  const add = (x: number, y: number, z: number, w: number, h: number, fixed = false) => {
-    const g = new T.PlaneGeometry(w, h, 8, 20);
-    const mesh = new T.Mesh(g, material);
-    mesh.position.set(x, y, z);
-    mesh.frustumCulled = false;
-    scene.add(mesh);
-    mesh.userData.reflect = true;
-    standards.push({ g, w, h, seed: x, fixed });
-  };
-  for (const side of [-1, 1]) {
-    add(side * 2.13, 4.22, 0.91, 0.69, 2.05);
-    add(side * 2.9, RISE + 6.56, -70.22, 1.23, 3.58);
-    add(side * 6.82, RISE + 1.43, -69.25, 2.45, 10.5, true);
-    add(side * 7.84, RISE + 8.73, -70.91, 1.26, 4.26, true);
-  }
-  return (time: number, wind: number) => {
-    for (const { g, w, h, seed, fixed } of standards) {
-      const p = g.attributes.position;
-      const fold = Math.abs(wind);
-      for (let i = 0; i < p.count; i++) {
-        const u = (i % 9) / 8 - 0.5,
-          v = Math.floor(i / 9) / 20;
-        const wave = Math.sin(12 * v - 9.4 * time + seed + 2 * u);
-        const twist = Math.cos(v * 6.5 - 6 * time + seed * 0.37);
-        const fly = fixed ? 0.055 : 0.82;
-        const dx = fly * h * wind * v * (0.68 + 0.32 * v);
-        const dip = h * v * (1 - 0.27 * fly * fold - 0.051 * fly * wave);
-        p.setXYZ(
-          i,
-          w * u + dx,
-          -dip + 0.22 * w * fly * wind * u - 0.12 * w * Math.abs(u) * Math.pow(v, 16),
-          0.025 +
-            v * (fixed ? 0.24 : 0.32) * h * 0.44 +
-            h * ((fixed ? 0.01 : 0.027) * Math.sin(11 * u + twist) + v * 0.052 * wave + v * 0.018 * twist)
-        );
-      }
-      p.needsUpdate = true;
-      g.computeVertexNormals();
-    }
-  };
-}
-
 function lights(scene: T.Scene) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
@@ -319,9 +230,9 @@ function lights(scene: T.Scene) {
   }
 }
 
-export function storm(scene: T.Scene, low: boolean) {
-  const rain = curtains(scene, low);
-  const flags = banners(scene);
+export function storm(scene: T.Scene, low: boolean, marks = footSpray()) {
+  const rain = precipitation(scene, low, marks);
+  const flags = banners(scene, low);
   lights(scene);
   return (time: number, dt: number, wind: number, warning: number, amount: number, reduced: boolean) => {
     const preview = clamp(wind * 0.51 + warning * 0.81, -1, 1);
@@ -329,6 +240,8 @@ export function storm(scene: T.Scene, low: boolean) {
     rain.time.value = time;
     rain.drift.value += dt * (1.36 + 8.9 * rain.wind.value);
     rain.amount.value = amount * (reduced ? 0.5 : 1);
+    rain.splash.visible = !reduced && amount > 0.09;
+    rain.rain.visible = amount > 0.05;
     flags(time, clamp(rain.wind.value + 0.16 * Math.sin(time * 2), -1, 1));
   };
 }
