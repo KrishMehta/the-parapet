@@ -228,43 +228,73 @@ function ground(weather: Weather, flow: Texture, cliff: Texture, strata: Texture
       varying vec3 vWorld, vNormal;
       varying float vLight;
       uniform sampler2D cliff, flow, strata;
+      // Packed cliff.g and cliff.b are tangent-space normal components.
+      // Rotate each pair back onto its projection before blending the slopes.
       void main() {
         vec3 flatNormal = normalize(cross(dFdx(vWorld),dFdy(vWorld)));
-        vec3 face = normalize(mix(vNormal,flatNormal,.24));
-        vec2 uv = vec2(vWorld.x + .54*vWorld.z, vWorld.y-.31*vWorld.z);
-        vec3 fold = texture2D(flow, uv*.014).rgb;
-        vec3 detail = texture2D(flow, uv*.068).rgb;
-        vec3 warp = .032 * vWorld + .058*(fold-.5) + .016*(detail-.5);
-        warp.y += .19*warp.x-.096*warp.z;
-        vec3 a = texture2D(cliff,mat2(.978,.208,-.208,.978)*warp.xy).rgb;
-        vec3 b = texture2D(cliff,mat2(.92,-.39,.39,.92)*warp.zy+vec2(.172,.47)).rgb;
+        vec3 face = normalize(mix(vNormal,flatNormal,.35));
+        vec2 uv = vec2(vWorld.x+.51*vWorld.z, vWorld.y-.29*vWorld.z+.07*vWorld.x);
+        vec3 w = face*face;
+        w = w*w / dot(w,w);
+        vec3 fold = texture2D(flow,uv*vec2(.007,.0102)).rgb;
+        vec3 detail = texture2D(flow,uv*.083).rgb;
+        vec3 meadow = texture2D(flow,vWorld.xz*.059+.041*fold.rg).rgb;
+        detail = mix(detail, meadow, w.y);
+        vec3 warp = .036*vWorld+.071*(fold-.5)+.009*(detail-.5);
+        warp.y += .11*warp.x-.16*warp.z;
+        mat2 tilt = mat2(.977,.213,-.213,.977);
+        mat2 fault = mat2(.937,-.35,.35,.937);
+        vec3 a = texture2D(cliff,tilt*warp.xy).rgb;
+        vec3 b = texture2D(cliff,fault*warp.zy+vec2(.172,.47)).rgb;
         vec3 c = texture2D(cliff,warp.xz-.39).rgb;
-        vec3 weight = pow(abs(face),vec3(3.));
-        weight /= dot(weight,vec3(1.));
-        vec3 rock = weight.z*a+weight.x*b+weight.y*c;
-        vec3 grit = texture2D(cliff,uv*.108+.023*fold.rg).rgb;
-        vec2 stria = vec2(vWorld.x-.15*vWorld.y+.32*vWorld.z,
-          vWorld.y+.16*vWorld.x-.4*vWorld.z)*vec2(.053,.068)+.015*fold.gb;
-        vec3 seams = texture2D(strata,stria).rgb;
-        float joint = dot(seams,vec3(.3,.59,.11));
-        float lamina = clamp(1.+(joint-.209)*9.34,.17,1.82);
-        float grain = clamp(1.+3.74*(rock.r-.5)+2.18*(grit.r-.5),.12,2.);
-        vec3 n = normalize(face+vec3(rock.g-.5,rock.b-.5,grit.g-.5)*1.15);
-        float light = (.71+.92*max(0.,dot(n,sun))+.58*n.y)*vLight;
-        light *= .59+.41*smoothstep(-61.,3.,vWorld.y);
-        vec3 stone = mix(vec3(.033,.046,.064),vec3(.084,.089,.095),smoothstep(.22,.86,fold.r));
-        stone *= lamina;
-        float moss = smoothstep(.61,.92,face.y*.62+.52*fold.b+.3*(detail.g-.5));
-        vec3 grass = mix(vec3(.025,.049,.039),vec3(.07,.089,.046),detail.g);
-        vec3 terrain = mix(stone,grass,moss)*grain*light;
-        vec3 ray = normalize(vWorld-cameraPosition);
-        float gloss = pow(max(0.,dot(reflect(ray,n),sun)),15.);
-        float wet = 1.-smoothstep(-60.4,-58.9,vWorld.y);
-        terrain = terrain*(1.-.4*wet)+vec3(.065,.101,.14)*gloss*(1.-moss)*light;
-        // Deep shade inside cracks and under the two wall landings.
-        float abutment = (1.-smoothstep(8.,17.,abs(vWorld.x))) *
-          (1.-smoothstep(3.,11.,abs(vWorld.z+70.)));
-        terrain *= 1.-.38*abutment;
+        vec3 rock = w.z*a + w.x*b + w.y*c;
+        vec3 grit = texture2D(cliff,uv*.125+.019*fold.rg).rgb;
+        vec2 xy = (a.gb-.5)*tilt;
+        vec2 zy = (b.gb-.5)*fault;
+        vec3 slopes = w.z*vec3(xy,0.) + w.x*vec3(0.,zy.yx) + w.y*vec3(c.g-.5,0.,c.b-.5);
+        slopes += .41*vec3(grit.g-.5,grit.b-.5,grit.g-.5);
+        vec3 n = normalize(face + 1.83*(slopes-face*dot(slopes,face)));
+
+        // Continuous dipping seams run through adjacent ledges. A broad
+        // wash of water follows the vertical joints, cutting across them.
+        vec2 base = vec2(vWorld.x + .47*vWorld.z -.16*vWorld.y, vWorld.y+.21*vWorld.x-.39*vWorld.z);
+        vec3 cleft = texture2D(strata,base*vec2(.039,.047)+.012*fold.gb).rgb;
+        vec3 wash = texture2D(flow,vec2(vWorld.x+.34*vWorld.z,vWorld.y)*vec2(.078,.0044)+.027*fold.rb).rgb;
+        float joint = dot(cleft,vec3(.3,.59,.11));
+        float seam = smoothstep(.066,.219,joint);
+        float layer = clamp(.86+(joint-.20)*10.6,.17,1.87);
+        float relief = clamp(1.+4.7*(rock.r-.5)+2.56*(grit.r-.5),.095,2.08);
+        float grain = layer*relief;
+        float runoff = smoothstep(.47,.87,wash.r+.18*(detail.g-.5))*(1.-.95*w.y);
+        float wet = max(1.-smoothstep(-60.7,-58.,vWorld.y),runoff);
+        float moss = smoothstep(.63,.9,face.y*.63+.64*fold.b+.31*(detail.g-.5)-.24*runoff);
+        float mineral = smoothstep(.22,.81,fold.r+.23*(wash.g-.5));
+        vec3 vein = mix(vec3(.043,.059,.079),vec3(.113,.114,.111),mineral);
+        vec3 turf = mix(vec3(.032,.047,.035),vec3(.093,.118,.053),smoothstep(.19,.84,detail.g));
+        grain = mix(grain,clamp(1.+4.2*(c.r-.5)+.74*(detail.g-.5),.24,1.7),w.y*.9);
+        vec3 albedo = mix(vein,turf,moss*.97);
+        albedo *= 1.-.39*wet;
+
+        // Grazing skylight reveals wet edges. The cliff toes and the two
+        // walls beneath the landings are sheltered from direct light.
+        vec3 view = normalize(cameraPosition-vWorld);
+        float diffuse = max(0.,dot(n,sun));
+        float sky = smoothstep(-63.,3.,vWorld.y);
+        float horizon = .62+.46*n.y;
+        float exposure = max(.21,vLight)*(.56+.44*sky)*(.59+.41*seam);
+        float north = smoothstep(-13.,.5,vWorld.z)*(1.-smoothstep(3.5,9.5,abs(vWorld.x)));
+        float south = (1.-smoothstep(-70.,-59.,vWorld.z))*(1.-smoothstep(9.,16.,abs(vWorld.x)));
+        exposure *= 1.-.53*max(north,south);
+        vec3 ambient = vec3(.7,.86,1.09)*horizon;
+        vec3 key = mix(vec3(.59,.74,.84),beam,sky*.87);
+        vec3 light = (ambient + key*diffuse*(.76+.52*sky))*exposure;
+        vec3 terrain = albedo*light*grain;
+        float gloss = max(0.,dot(normalize(sun+view),n));
+        vec3 ray = reflect(-view,n);
+        float edge = pow(max(0.,1.-abs(dot(view,n))),3.);
+        float spec = pow(gloss,37.);
+        float soaked = (1.-.76*moss)*(.23+.77*wet);
+        terrain += soaked*exposure*(beam*.26*spec+airLight(ray)*max(0.,ray.y)*(.18+.41*edge));
         gl_FragColor = vec4(aerialPerspective(terrain,vWorld),1.);
         ${finish}
       }
@@ -279,43 +309,73 @@ function forest(weather: Weather, firs: Texture) {
       attribute vec3 root;
       attribute vec3 tree;
       varying vec2 vUv;
-      varying vec3 vLight, vWorld;
+      varying vec4 vLight;
+      varying vec3 vWorld;
       uniform float weatherTime, wind;
       void main() {
+        float phase = dot(root.xz,vec2(.71,.43));
+        float turn = phase*1.79;
+        float height = tree.x;
+        float bush = 1.-step(0.,tree.y);
+        float species = abs(tree.y)-bush;
+        float width = height * (.485 + .075*sin(phase) + .55*bush);
         vec3 view = normalize(cameraPosition-root);
-        vec3 lateral = normalize(vec3(view.z,.0,-view.x));
-        float crown = position.z;
-        float width = tree.x*.457;
-        vec3 local = lateral*(position.x*width);
-        local.y = position.y*tree.x*.966;
-        float v = (192.+position.y*320.)/512.;
-        if (crown>.5) {
-          local += vec3(-lateral.z,0.,lateral.x)*((.5-position.y)*width);
-          local.y = tree.x*.57;
-          if (view.y<.26) local=vec3(0.);
-          v = (32.+position.y*128.)/512.;
+        vec3 right = normalize(vec3(view.z,0.,-view.x)+vec3(.0001,0.,0.));
+        vec3 local;
+        float x = position.x;
+        float v = position.y;
+        float tip = v;
+        float side = position.z;
+        float atlas = (192.+v*320.)/512.;
+        if (side>1.5) {
+          // The overhead crown is a sloping cone. It tapers into the
+          // branches as the view approaches the horizon.
+          vec3 towards = vec3(-right.z,0.,right.x);
+          float top = smoothstep(.32,.89,view.y);
+          local = (right*x+towards*(.5-v))*width*top;
+          tip = .5 + top*(side>2.5 ? .29 : -.07);
+          local.y = height*tip;
+          atlas = (32.+v*128.)/512.;
+        } else {
+          // Cross a pair of branch planes in the foreground. The far
+          // forest uses a single camera-facing crown at each root.
+          vec3 axis = vec3(cos(turn),0.,sin(turn));
+          if (side>.5) axis = vec3(-axis.z,0.,axis.x);
+          if (side<-.5) axis = right;
+          float visible = sign(dot(right,axis));
+          local = axis*(x*width*visible);
+          local.y = height*v*(.97+.025*side);
+          x *= visible;
         }
-        float lean = .12*wind+.048*sin(weatherTime*1.6+root.x*.26+root.z*.13);
-        vWorld = root+local+vec3(lean*position.y,0.,0.);
-        vUv = vec2((tree.y+position.x+.5)/8.,v);
-        float rim = .5+.5*dot(lateral,vec3(.76,.233,-.54))*position.x*2.;
-        vLight = vec3(tree.y,tree.z*(rim+.37),mix(position.y,.79,crown));
+        float sway = (.021*wind+.008*sin(weatherTime*1.8+phase))*height;
+        local.x += (sway+.039*height*sin(phase*1.38))*tip;
+        vWorld = root+local;
+        vUv = vec2((species+x+.5)/8.,atlas);
+        float aspect = (local.x*.54-local.z*.81)/width;
+        vLight = vec4(tip,aspect,tree.z,.5+.31*sin(phase*2.41)+.19*bush);
         gl_Position = projectionMatrix*viewMatrix*vec4(vWorld,1.);
       }
     `,
     fragmentShader: /* glsl */ `
       ${atmosphere}
       varying vec2 vUv;
-      varying vec3 vLight, vWorld;
+      varying vec4 vLight;
+      varying vec3 vWorld;
       uniform sampler2D firs;
       void main() {
-        vec4 needles = texture2D(firs,vUv);
-        if (needles.a<.39) discard;
-        vec3 base = mix(vec3(.014,.041,.042),vec3(.069,.093,.058),vLight.x/7.);
-        float tint = .29+1.09*vLight.z;
-        vec3 energy = vec3(.39,.51,.66)+vec3(.51,.57,.53)*vLight.y*tint;
-        float branch = clamp(1.+2.8*(needles.r-.54),.16,1.64);
-        vec3 color = base*energy*tint*branch;
+        vec4 needles = texture2D(firs,vUv,-.36);
+        if (needles.a<.46) discard;
+        float growth = vLight.x;
+        float crown = smoothstep(.02,.93,growth);
+        float sky = smoothstep(-61.,6.,vWorld.y);
+        float twig = clamp(.91+3.74*(needles.r-.55),.17,1.97);
+        float branches = mix(.62,1.28,smoothstep(.09,.8,growth))+1.54*vLight.y;
+        float fleck = smoothstep(.34,.71,needles.r+.33*vLight.y+.12*growth);
+        vec3 base = mix(vec3(.013,.03,.028),vec3(.054,.067,.037),vLight.w);
+        vec3 leaf = vec3(.48,.63,.83)*(.46+.67*crown)
+          + vec3(.67,.78,.77)*max(0.,branches)*(.18+.73*crown)*fleck;
+        vec3 color = base*leaf*(.67+sky*.49)*twig*max(.42,vLight.z);
+        color += vec3(.036,.038,.026)*pow(max(0.,vLight.y+.61*growth),4.)*fleck*sky;
         gl_FragColor = vec4(aerialPerspective(color,vWorld),1.);
         ${finish}
       }
@@ -325,14 +385,18 @@ function forest(weather: Weather, firs: Texture) {
 
 function trees(roots: number[], info: number[], bounds: Box3, near: boolean) {
   const geometry = new InstancedBufferGeometry();
-  geometry.setAttribute(
-    'position',
-    new Float32BufferAttribute(
-      [-0.5, 0, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 1, 0, -0.5, 0, 1, 0.5, 0, 1, -0.5, 1, 1, 0.5, 1, 1],
-      3
-    )
-  );
-  geometry.setIndex(near ? [0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7] : [0, 1, 2, 2, 1, 3]);
+  // z selects the first or second plane, the brim, or the tip.
+  const vertices = [];
+  for (const layer of near ? [0, 1, 2] : [-1]) {
+    for (const y of [0, 1]) {
+      for (const x of [-0.5, 0.5]) vertices.push(x, y, layer);
+    }
+  }
+  if (near) vertices.push(0, 0.5, 3);
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3));
+  const indices = [0, 1, 2, 2, 1, 3];
+  if (near) indices.push(4, 5, 6, 6, 5, 7, 8, 9, 12, 9, 11, 12, 11, 10, 12, 10, 8, 12);
+  geometry.setIndex(indices);
   geometry.setAttribute('root', new InstancedBufferAttribute(new Float32Array(roots), 3));
   geometry.setAttribute('tree', new InstancedBufferAttribute(new Float32Array(info), 3));
   geometry.instanceCount = roots.length / 3;
@@ -398,7 +462,9 @@ export function relief(weather: Weather, low: boolean, flow: Texture, cliff: Tex
           const r = Math.hypot(p.x, p.z + 35);
           if (!i || !j || r > (low ? 492 : 655) || p.y < riverY + 0.6) continue;
           if (
-            (Math.abs(p.x) < 19 && p.z >= -108 && p.z <= 17) ||
+            (Math.abs(p.x) < 4.1 && p.z >= -108 && p.z <= 17) ||
+            (Math.abs(p.x) < 13 && p.z < -47 && p.z >= -113 && p.y > -23) ||
+            (Math.abs(p.x) < 7.3 && p.z > -23 && p.z < 17 && p.y > -22) ||
             (p.x > -66 && p.x < 117 && p.z < -113 && p.z > -215) ||
             (p.z > 24 && p.z < 79 && Math.abs(p.x) < 56) ||
             (p.z > -25 && westernWards.some(([cx, cz, radius]) => Math.hypot(p.x - cx, p.z - cz) < radius)) ||
@@ -411,27 +477,32 @@ export function relief(weather: Weather, low: boolean, flow: Texture, cliff: Tex
           a.fromBufferAttribute(position, k - step).sub(p);
           b.fromBufferAttribute(position, k - step - 1).sub(p);
           n.crossVectors(a, b).multiplyScalar(order ? 1 : -1);
-          const area = Math.abs(n.y);
-          if (area < n.length() * 0.39) continue;
-          const density = (0.91 + patch) * (low ? 0.046 : 0.073);
+          const area = n.y;
+          const slope = area / Math.max(n.length(), 1e-6);
+          if (slope < 0.39) continue;
+          const bluff = smooth(145, 42, r);
+          const density = (0.93 + patch) * (low ? 0.051 : 0.073) * (1 + 1.53 * bluff);
           const count = Math.min(6, Math.floor(random() + area * density));
           for (let m = 0; m < count; m++) {
             const t = Math.sqrt(random());
             const w = random();
-            const height = (1.89 + 5.19 * random()) * (0.83 + Math.min(1, r / 198));
+            const shrub = random() < 0.41 * bluff || (slope < 0.66 && p.y < -11);
+            const age = random();
+            const height = shrub ? 0.54 + 2.19 * age : (2.46 + 6.2 * age) * (0.71 + Math.min(1, r / 222));
             n.copy(p)
               .addScaledVector(a, t * w)
               .addScaledVector(b, t * (1 - w));
-            n.y -= 0.094 * height;
+            n.y -= 0.085 * height;
             roots.push(n.x, n.y, n.z);
             infoGrid.push(k);
-            info.push(height, Math.floor(random() * 8), ao[k]);
+            const species = Math.floor(random() * 8);
+            info.push(height, shrub ? -1 - species : species, ao[k]);
           }
         }
       // Bake short-range canopy occlusion onto the terrain. The canopy
       // shares the sample grid, so a small patch around each root suffices.
       for (let k = 0; k < roots.length; k += 3) {
-        const radius = info[k] * 0.46;
+        const radius = info[k] * (info[k + 1] < 0 ? 0.65 : 0.49);
         const x = roots[k],
           z = roots[k + 2];
         const center = infoGrid[k / 3];
@@ -440,9 +511,10 @@ export function relief(weather: Weather, low: boolean, flow: Texture, cliff: Tex
           for (let i = -span; i <= span; i++) {
             const index = center + j * step + i;
             if (index < 0 || index >= position.count) continue;
-            const dx = position.getX(index) - x;
-            const dz = position.getZ(index) - z;
-            const d2 = (dx * dx + dz * dz) / (radius * radius);
+            const dx = position.getX(index) - x + 0.26 * radius;
+            const dz = position.getZ(index) - z - 0.37 * radius;
+            const dy = position.getY(index) - roots[k + 1];
+            const d2 = (dx * dx + dz * dz + dy * dy * 0.24) / (radius * radius);
             if (d2 < 1) ao[index] = Math.max(0.23, ao[index] * (0.46 + 0.54 * d2));
           }
       }
@@ -451,15 +523,14 @@ export function relief(weather: Weather, low: boolean, flow: Texture, cliff: Tex
       tile.name = 'Schist and moss';
       tile.renderOrder = 110;
       land.add(tile);
-      // Outer trees are visible from the side only. Omitting the overhead
-      // crown there avoids drawing a degenerate quad for every distant fir.
+      // Crossed crowns only need to be drawn around the ravine.
       for (const near of [true, false]) {
         const anchors = [];
         const species = [];
         const bounds = new Box3();
         for (let k = 0; k < roots.length; k += 3) {
           p.fromArray(roots, k);
-          if (near !== Math.hypot(p.x, p.z + 35) < 241) continue;
+          if (near !== (Math.hypot(p.x, p.z + 35) < (low ? 88 : 128))) continue;
           anchors.push(p.x, p.y, p.z);
           species.push(info[k], info[k + 1], info[k + 2]);
           bounds.expandByPoint(p);

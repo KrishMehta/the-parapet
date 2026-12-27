@@ -1,6 +1,7 @@
-import { BufferGeometry, Float32BufferAttribute, Group, Mesh, ShaderMaterial, type Texture } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, ShaderMaterial, Vector3, type Texture } from 'three';
 
 import { atmosphere, finish, type Weather } from './atmosphere';
+import { bank } from './relief';
 import { across, lips, riverWidth, riverY, riverZ, smooth } from './water';
 
 // Rocks nearest the channel force water around them. The same center
@@ -65,8 +66,23 @@ function boulders() {
   geometry.computeVertexNormals();
   return {
     geometry,
-    obstructions: rocks.filter(rock => rock.radius > 0.5)
+    obstructions: rocks.filter(rock => rock.radius > 0.5).map(rock => ({ ...rock, center: riverZ(rock.x) }))
   };
+}
+
+// The river grid extends under the irregular banks. Sample where each
+// profile meets the surface to place contact shadow and foam on that edge.
+function shore(x: number, side: number, point: Vector3) {
+  bank(x, side * 5, point);
+  let z = point.z;
+  let height = point.y;
+  for (let d = 6; d <= 16; d++) {
+    bank(x, side * d, point);
+    if (point.y > riverY) return z + ((riverY - height) * (point.z - z)) / (point.y - height);
+    z = point.z;
+    height = point.y;
+  }
+  return z;
 }
 
 export function river(weather: Weather, low: boolean, flow: Texture, stone: ShaderMaterial) {
@@ -77,8 +93,10 @@ export function river(weather: Weather, low: boolean, flow: Texture, stone: Shad
   rocks.renderOrder = 119;
   group.add(rocks);
 
+  const point = new Vector3();
   const points = [];
   const samples = [];
+  const breakers = [];
   const triangles = [];
   const length = low ? 142 : 230;
   const breadth = low ? 28 : 56;
@@ -86,23 +104,34 @@ export function river(weather: Weather, low: boolean, flow: Texture, stone: Shad
     const x = across(i / length);
     const width = riverWidth(x);
     const center = riverZ(x);
+    const chute = smooth(13, 7.9, width);
+    const near = shore(x, 1, point);
+    const far = shore(x, -1, point);
     for (let j = 0; j <= breadth; j++) {
       const u = 3.3 * (j / breadth - 0.5);
       const z = center + width * u;
       const k = points.length / 3;
-      const shallow = smooth(0.46, 1.1, Math.abs(u));
+      const depth = Math.min(near - z, z - far);
+      const shallow = smooth(width * 0.66, 0, depth);
+      let shadow = smooth(2.46, -0.12, depth);
+      let crest = 0;
       let turbulence = 0;
       let eddy = 0;
       if (Math.abs(x) < 149) {
         for (const rock of obstructions) {
           const dx = (x - rock.x) / rock.radius;
-          if (dx < -2 || dx > 9.6) continue;
-          const offset = (z - rock.z) / rock.radius;
-          const r = Math.abs(offset) / (1 + 0.11 * dx);
-          if (r > 2.3) continue;
-          const curl = smooth(-2, 0, dx) * smooth(9.6, 0, dx) * smooth(2.3, 0.61, r);
+          if (dx < -2.4 || dx > 13) continue;
+          // Keep the bow against the stone, then turn both arms of the
+          // wake along the channel. Water keeps moving through the wave.
+          const offset = (z - rock.z + smooth(0, 4, dx) * (rock.center - center)) / rock.radius;
+          const radius = Math.abs(offset) / (1 + 0.155 * dx);
+          if (radius > 2.65) continue;
+          const curl = smooth(-2.4, -0.7, dx) * smooth(13, 0, dx) * smooth(2.65, 0.52, radius);
           turbulence = Math.max(turbulence, curl);
-          eddy += Math.sign(offset) * curl * Math.cos(dx * 0.49);
+          const wave = Math.abs(1.15 - Math.hypot(radius, Math.min(dx, 0)));
+          shadow = Math.max(shadow, smooth(1.96, 0.92, dx * dx + offset * offset));
+          crest = Math.max(crest, smooth(0.83, 0.09, wave) * smooth(9.4, 0, dx));
+          eddy += Math.sign(offset) * curl * Math.cos(dx * 0.54);
         }
       }
       for (const [xx, , zz, radius, distance] of lips) {
@@ -110,10 +139,12 @@ export function river(weather: Weather, low: boolean, flow: Texture, stone: Shad
         const dz = (z - zz - distance) / (radius + 0.65);
         const foam = smooth(1.46, 0.35, dx * dx + dz * dz);
         turbulence = Math.max(turbulence, foam);
+        crest = Math.max(crest, foam);
         eddy += dz * foam;
       }
       points.push(x, riverY, z);
       samples.push((z - center) * 0.071, shallow, turbulence, Math.max(-1, Math.min(1, eddy)));
+      breakers.push(crest, chute, shadow);
       if (i > -length && j) {
         const a = k - breadth - 2;
         triangles.push(a, a + 1, k, a, k, k - 1);
@@ -123,18 +154,23 @@ export function river(weather: Weather, low: boolean, flow: Texture, stone: Shad
   const water = new BufferGeometry();
   water.setAttribute('position', new Float32BufferAttribute(points, 3));
   water.setAttribute('current', new Float32BufferAttribute(samples, 4));
+  water.setAttribute('breakers', new Float32BufferAttribute(breakers, 3));
   water.setIndex(triangles);
   const surface = new ShaderMaterial({
     uniforms: { ...weather, flow: { value: flow } },
     vertexShader: /* glsl */ `
       attribute vec4 current;
+      attribute vec3 breakers;
       varying vec4 vCurrent;
+      varying vec3 vBreakers;
       varying vec3 vWorld;
       uniform float weatherTime;
       void main() {
         vWorld = position;
         vCurrent = current;
-        vWorld.y += (.049+.12*current.z)*sin(.93*position.x+1.23*position.z-2.76*weatherTime);
+        vBreakers = breakers;
+        float wave = sin(1.17*position.x+1.09*position.z-3.31*weatherTime);
+        vWorld.y += .145*breakers.x+(.044+.088*current.z)*wave;
         gl_Position = projectionMatrix*viewMatrix*vec4(vWorld,1.);
       }
     `,
@@ -142,16 +178,20 @@ export function river(weather: Weather, low: boolean, flow: Texture, stone: Shad
       ${atmosphere}
       varying vec3 vWorld;
       varying vec4 vCurrent;
+      varying vec3 vBreakers;
       uniform sampler2D flow;
       void main() {
         vec3 view = normalize(cameraPosition-vWorld);
-        vec2 water = vec2(vWorld.x*.029,vCurrent.x*.63);
+        vec2 water = vec2(vWorld.x*.021,vCurrent.x*.81);
         float shoal = vCurrent.y;
         float wake = vCurrent.z;
+        float bow = vBreakers.x;
+        float chute = vBreakers.y;
+        vec3 bedrock = texture2D(flow,water*.71).rgb;
         // Cross-faded advection cycles keep the rapid moving at a steady
         // speed through bends and around stationary rocks.
-        vec2 phase = fract(vec2(0.,.5)+weatherTime*.421);
-        vec2 displacement = vec2(.196-.083*shoal-.049*wake,.094*vCurrent.w);
+        vec2 phase = fract(vec2(0.,.5)+weatherTime*.391+.32*bedrock.r);
+        vec2 displacement = vec2(.172+.047*chute-.068*shoal-.035*wake,.119*vCurrent.w);
         vec2 a = water-displacement*phase.x;
         vec2 b = water-displacement*phase.y;
         float blend = abs(phase.x*2.-1.);
@@ -162,21 +202,28 @@ export function river(weather: Weather, low: boolean, flow: Texture, stone: Shad
                          texture2D(flow,b*2.71-.14*driftB.rb).rgb,blend);
         vec3 ripple = mix(texture2D(flow,a*7.4+.14*driftA.gb).rgb,
                           texture2D(flow,b*7.4+.14*driftB.gb).rgb,blend);
-        vec2 n = (eddy.rg+swell.gb+.65*ripple.gr-1.325)*vec2(.47,.32);
-        vec3 normal = normalize(vec3(n.x,1.,n.y));
+        // Riffles break over shallow ledges, spilling thinner threads
+        // of air and foam downstream even between the large boulders.
+        float ledge = smoothstep(.39,.79,bedrock.g*.43+bedrock.r*.57+.095*chute);
+        float crest = .5+.5*sin(2.83*vWorld.x+7.7*bedrock.r+5.4*eddy.b+.11*weatherTime);
+        float rapid = ledge*(.41+.59*crest)+.57*bow+.47*wake;
+        vec2 n = (eddy.rg+swell.gb+.65*ripple.gr-1.325)*vec2(.55,.39);
+        vec3 normal = normalize(vec3(n.x+.21*rapid,.92-.23*rapid,n.y));
         vec3 ray = reflect(-view,normal);
-        float specular = pow(max(dot(ray,sun),0.),65.);
-        vec3 bed = mix(vec3(.008,.046,.061),vec3(.024,.111,.097),shoal);
-        bed *= .4+.87*eddy.g+.51*swell.b;
-        float fresnel = .13+.74*pow(max(0.,1.-abs(dot(normal,view))),3.);
+        float specular = pow(max(dot(ray,sun),0.),72.);
+        vec3 bed = mix(vec3(.004,.031,.049),vec3(.024,.151,.133),.61*shoal+.39*bedrock.r);
+        bed *= .05+.98*eddy.g+.71*swell.b+.63*ledge;
+        float fresnel = .069+.67*pow(max(0.,1.-abs(dot(normal,view))),3.);
         vec3 color = mix(bed,airLight(ray)*(.49+.57*ripple.b),fresnel);
-        color += beam*.48*specular;
-        float chop = smoothstep(.39,.91,texture2D(flow,water*.89).r+.24*eddy.g);
-        float surf = .47*eddy.r+.39*swell.b+.14*ripple.g+.43*wake+.18*shoal+.13*chop;
-        float froth = smoothstep(.746,1.,surf);
-        float streak = smoothstep(.76,.94,swell.g*.61+eddy.b*.39+.12*shoal+.28*wake);
-        vec3 white = vec3(.41,.51,.52)*(.63+.62*ripple.r);
-        color = mix(color,white,max(froth,.49*streak));
+        color += beam*.68*specular;
+
+        float lace = .38*eddy.r+.38*swell.b+.24*ripple.g;
+        float wash = smoothstep(.635,.899,lace+.26*rapid+.079*shoal+.074*wake);
+        float scum = smoothstep(.621,.806,.49*eddy.b+.32*swell.r+.19*ripple.b+.075*chute+.129*wake);
+        float edge = smoothstep(.69,.98,shoal+.12*eddy.r)*smoothstep(.42,.78,lace+.16*bedrock.b);
+        float foam = max(wash,.34*scum)+.48*edge+.15*bow;
+        vec3 white = vec3(.42,.55,.61)*(.21+.59*ripple.r+.51*swell.g+.25*bow);
+        color = mix(color,white,min(foam,1.))*(1.-.54*vBreakers.z);
         gl_FragColor = vec4(aerialPerspective(color,vWorld),1.);
         ${finish}
       }
