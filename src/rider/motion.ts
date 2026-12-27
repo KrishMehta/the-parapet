@@ -136,6 +136,7 @@ type Frame = ReturnType<Motion['sample']>;
 
 export class Motion {
   readonly eye = vec();
+  readonly shoulders: [Vector3, Vector3];
   private readonly bones: Record<string, Joint> = Object.create(null);
   private readonly inverse = new Matrix4();
   private readonly support: ReturnType<typeof footprint>;
@@ -152,6 +153,7 @@ export class Motion {
     for (const bone of skeleton.bones) {
       this.bones[bone.name] = new Joint(bone, bone.parent instanceof Bone ? this.bones[bone.parent.name] : undefined);
     }
+    this.shoulders = [this.bones.UpperL.position, this.bones.UpperR.position];
     this.support = footprint(parts.find(part => part.name === 'Uniform')!.geometry.attributes.position, this.bones.ThighR.bind.x);
     this.face = parts.filter(p => !!p.morphTargetInfluences);
     this.time = index * 1.381;

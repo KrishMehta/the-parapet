@@ -167,7 +167,8 @@ export async function createRider(preset = 0, dress: Dress = {}): Promise<Rider>
   const firstPerson = { value: 0 };
   const bearing = { value: 0 };
   const viewMaterial = (primary.material as THREE.MeshStandardMaterial).clone();
-  trainingKit(viewMaterial, firstPerson, presets[index].body === 'm', bearing);
+  const motion = new Motion(group, skeleton, parts, index);
+  trainingKit(viewMaterial, firstPerson, presets[index].body === 'm', bearing, motion.shoulders);
   primary.material = kit.material = viewMaterial;
   const gear = fitGear(group, primary, kit, inverseBoots, officer);
   const shadow = shadows ? silhouette(
@@ -177,7 +178,6 @@ export async function createRider(preset = 0, dress: Dress = {}): Promise<Rider>
   if (shadow) group.add(shadow);
   const pack = officer ? undefined : rucksack(viewMaterial, background, presets[index].body === 'm');
   if (pack) group.getObjectByName('Chest')!.add(pack.mesh);
-  const motion = new Motion(group, skeleton, parts, index);
   let first = false;
   function update(dt: number, pose: RiderPose = {}) {
     motion.update(Math.max(0, Math.min(0.1, dt)), pose);

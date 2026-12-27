@@ -1,4 +1,4 @@
-import { ShaderChunk, type MeshStandardMaterial } from 'three';
+import { ShaderChunk, Vector3, type MeshStandardMaterial } from 'three';
 
 /** The grazing part of the diffuse lobe is broader on skin, especially
  * in the red wavelengths. Keep the specular lobe and visibility tests
@@ -260,10 +260,15 @@ const stitching = /* glsl */ `
 
 /** Clothes, hands and forearms use one atlas and one draw per garment.
  * Separate their response to the environment in the same material. */
-export function trainingKit(material: MeshStandardMaterial, firstPerson = { value: 0 }, broad = false, bearing = { value: 0 }) {
+export function trainingKit(
+  material: MeshStandardMaterial, firstPerson = { value: 0 }, broad = false, bearing = { value: 0 },
+  shoulders = [new Vector3(), new Vector3()]
+) {
   material.customProgramCacheKey = () => 'rider-kit';
   material.onBeforeCompile = shader => {
     shader.uniforms.firstPerson = firstPerson;
+    shader.uniforms.shoulderL = { value: shoulders[0] };
+    shader.uniforms.shoulderR = { value: shoulders[1] };
     shader.uniforms.rainfall = riderRain;
     shader.uniforms.wetTime = elapsed;
     shader.uniforms.bearing = bearing;
@@ -271,7 +276,7 @@ export function trainingKit(material: MeshStandardMaterial, firstPerson = { valu
     // Project near cloth away from the lens as the rider looks around.
     // Taper along each sleeve and shin in bind space so the fingers and
     // entire footprint keep their world position in either view.
-    shader.vertexShader = 'uniform float firstPerson;\nvarying vec3 woven;\n' + shader.vertexShader
+    shader.vertexShader = 'uniform float firstPerson;\nuniform vec3 shoulderL, shoulderR;\nvarying vec3 woven;\n' + shader.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n woven = position;')
       .replace('#include <project_vertex>', ShaderChunk.project_vertex.replace(
         'gl_Position =', `
@@ -284,14 +289,28 @@ export function trainingKit(material: MeshStandardMaterial, firstPerson = { valu
             float arm = (abs(position.x) - .18) * .411 + (1.424 - position.y) * .911;
             float leg = .33 * smoothstep(.15, .463, position.y) + .67 * smoothstep(.435, .907, position.y);
             float fabric = mix(leg, 1. - smoothstep(.086, .499, arm), sleeve);
-            vec2 knee = vec2(.79 * aspect * lateral, -.82 * abs(forward) - .12);
-            float down = smoothstep(.14, .91, modelViewMatrix[1].z);
-            float rear = min(0., forward);
-            vec2 elbow = vec2(.59 * aspect * lateral, -.67 * forward + 1.49 * rear * (1. - down));
-            elbow.x -= .57 * aspect * sign(position.x) * rear * abs(lateral);
-            vec2 extend = normalize(elbow + vec2(.0001));
-            elbow += extend * max(0., .85 - length(elbow)) * smoothstep(.07, .55, -rear);
-            mvPosition.xy += fabric * mix(knee, elbow, sleeve);
+            vec2 knee = vec2(.69 * aspect * lateral, -.72 * abs(forward) - .105);
+            vec2 lens = vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+            // Let the shoulder determine where the sleeve enters the frame.
+            // Side glances otherwise stretch one cuff across the whole image.
+            vec3 joint = mix(shoulderL, shoulderR, step(0.,position.x));
+            vec3 eye = (modelViewMatrix * vec4(joint,1.)).xyz;
+            float tilt = smoothstep(.44,.9,modelViewMatrix[1].z);
+            float behind = mix(1.,forward,tilt);
+            vec2 dir = (eye.xy + vec2(.183*lateral,-.28*behind)) * lens;
+            dir *= inversesqrt(dot(dir,dir) + .004);
+            float extent = dot(abs(dir),vec2(max(.15,-eye.z+.084)));
+            float reach = max(0.,extent - dot(dir,eye.xy*lens));
+            vec2 elbow = dir*.89*reach/lens + .18*vec2(aspect*lateral,-behind);
+            float straight = smoothstep(.74,1.,forward);
+            elbow = mix(elbow,vec2(.59*aspect*lateral,-.67*forward),straight);
+            mvPosition.xy += fabric * mix(knee,elbow,sleeve);
+            // Push only the cut ends toward the near plane, past the
+            // projected frame. Hands and soles have zero fabric weight.
+            float guard = smoothstep(mix(.63,.33,sleeve),mix(.965,.6,sleeve),fabric);
+            vec2 extentXY = abs(mvPosition.xy) * lens;
+            float boundary = -max(extentXY.x,extentXY.y)*.926;
+            mvPosition.z = mix(mvPosition.z,max(mvPosition.z,boundary),guard);
           }
         #endif
         gl_Position =`
