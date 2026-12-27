@@ -11,7 +11,8 @@ import {
 import { gunzipSync } from 'three/addons/libs/fflate.module.js';
 
 import { random as generator } from '../stone';
-import { asset, atmosphere, binary, finish, sampler, type Weather } from './atmosphere';
+import { loadTexture } from '../texture';
+import { asset, atmosphere, binary, finish, type Weather } from './atmosphere';
 
 // The bake stores the compact per-face topology separately from position,
 // illumination and tiled coordinates. The frame loop only moves the pennants.
@@ -269,7 +270,7 @@ export async function academy(weather: Weather, low: boolean) {
   group.name = 'The citadel';
   const [facades, stonework] = await Promise.all([
     binary('academy.bin').then(data => decode(gunzipSync(new Uint8Array(data)))),
-    sampler.loadAsync(asset('stonework.webp'))
+    loadTexture(asset('stonework.webp'))
   ]);
   stonework.anisotropy = 4;
   const material = new ShaderMaterial({

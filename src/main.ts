@@ -49,16 +49,32 @@ async function start() {
   sound.setMuted(prefs.muted);
   sound.prepare();
   let dirty = true;
+  let scale = 1;
+  let frameSeconds = 0,
+    frames = 0;
   const resize = () => {
     const budget = low ? 1_040_000 : 2_300_000;
     renderer.setPixelRatio(
-      Math.min(devicePixelRatio, low ? 1.7 : 1.35, Math.sqrt(budget / (innerWidth * innerHeight)))
+      scale * Math.min(devicePixelRatio, low ? 1.7 : 1.35, Math.sqrt(budget / (innerWidth * innerHeight)))
     );
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     dirty = true;
   };
+  // Reduce the pixel workload only after a sustained slowdown. All HUD
+  // elements stay at native resolution and the fixed simulation clock is untouched.
+  function paceRendering(dt: number) {
+    frameSeconds += dt;
+    frames++;
+    if (frameSeconds < 1.5) return;
+    const rate = frames / frameSeconds;
+    frames = frameSeconds = 0;
+    const next = rate < 29 ? Math.max(0.64, scale - 0.12) : rate > 54 ? Math.min(1, scale + 0.04) : scale;
+    if (next === scale) return;
+    scale = next;
+    resize();
+  }
   addEventListener('resize', resize);
   resize();
 
@@ -370,6 +386,7 @@ async function start() {
     const dt = clamp((now - last) / 1000, 0, 0.125);
     last = now;
     input.poll(dt);
+    if (playing() && stage === 'crossing') paceRendering(dt);
     if (playing() || (stage === 'lobby' && !document.hidden)) frame(dt);
     else if (dirty) renderer.render(scene, camera);
     dirty = false;

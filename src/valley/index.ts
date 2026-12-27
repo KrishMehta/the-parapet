@@ -11,8 +11,9 @@ import {
   type Scene
 } from 'three';
 
+import { loadTexture } from '../texture';
 import { academy } from './academy';
-import { alpineRange, asset, sampler, sky } from './atmosphere';
+import { alpineRange, asset, sky } from './atmosphere';
 import { course, escarpment } from './course';
 import { groundQuery } from './ground';
 import { mist } from './mist';
@@ -24,18 +25,18 @@ export async function createValley(scene: Scene, low: boolean) {
   group.name = 'Southern ridge and ravine';
   const weather = { weatherTime: { value: 0 }, wind: { value: 0 }, drift: { value: 0 } };
   const repeat = async (name: string) => {
-    const texture = await sampler.loadAsync(asset(name));
+    const texture = await loadTexture(asset(name));
     texture.wrapS = texture.wrapT = RepeatWrapping;
     texture.anisotropy = 2;
     return texture;
   };
   const stone = repeat('cliff.webp');
   const [clouds, flow, cliff, strata, firs, peaks, { wards, stonework }] = await Promise.all([
-    sampler.loadAsync(asset(low ? 'cirrus-low.webp' : 'cirrus.webp')),
+    loadTexture(asset(low ? 'cirrus-low.webp' : 'cirrus.webp')),
     repeat('flow.webp'),
     stone,
     repeat('strata.webp'),
-    sampler.loadAsync(asset('firs.webp')),
+    loadTexture(asset('firs.webp')),
     alpineRange(weather, low, stone),
     academy(weather, low)
   ]);

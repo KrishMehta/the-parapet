@@ -6,13 +6,13 @@ import {
   Mesh,
   RepeatWrapping,
   ShaderMaterial,
-  TextureLoader,
   Uint16BufferAttribute,
   type Texture
 } from 'three';
 
+import { loadTexture } from '../texture';
+
 export const asset = (name: string) => import.meta.env.BASE_URL + 'valley/' + name;
-export const sampler = new TextureLoader();
 
 export async function binary(name: string) {
   const response = await fetch(asset(name));
@@ -164,7 +164,7 @@ export async function alpineRange(weather: Weather, low: boolean, stone: Promise
   const [relief, cliff, ...textures] = await Promise.all([
     binary('relief.bin'),
     stone,
-    ...Array.from({ length: sectors }, (_, i) => sampler.loadAsync(asset((low ? 'ridge' : 'peak') + i + '.webp')))
+    ...Array.from({ length: sectors }, (_, i) => loadTexture(asset((low ? 'ridge' : 'peak') + i + '.webp')))
   ] as const);
   const field = new Int16Array(relief);
   if (field.length !== rows * columns * sectors) throw new Error('Invalid alpine relief');

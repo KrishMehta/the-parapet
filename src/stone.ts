@@ -1,6 +1,8 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
+import { loadTexture } from './texture';
+
 export const A = Math.PI / 2;
 export const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 export const GOLD = 0xe3b568;
@@ -16,9 +18,8 @@ type Kit = { mat: Record<Swatch, T.MeshStandardMaterial> };
 const up = V(0, 1, 0);
 
 export async function materials(low: boolean) {
-  const loader = new T.TextureLoader();
   const mapFor = async (name: string, normal = false) => {
-    const map = await loader.loadAsync(import.meta.env.BASE_URL + 'masonry/' + name + (normal ? '-n' : '') + '.webp');
+    const map = await loadTexture(import.meta.env.BASE_URL + 'masonry/' + name + (normal ? '-n' : '') + '.webp');
     if (!normal) map.colorSpace = T.SRGBColorSpace;
     map.wrapS = map.wrapT = T.RepeatWrapping;
     map.anisotropy = low ? 2 : 8;
