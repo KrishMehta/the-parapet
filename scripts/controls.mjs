@@ -114,6 +114,11 @@ async function gamepad(page, url) {
     await hold([], axes);
   };
 
+  const heads = new Set();
+  page.on('request', request => {
+    const match = new URL(request.url()).pathname.match(/\/rider\/(head-[^/]+\.glb)$/);
+    if (match) heads.add(match[1]);
+  });
   await page.goto(url);
   await page.locator('[data-act=story].active').waitFor();
   await tap(13); // D-pad down
@@ -141,6 +146,7 @@ async function gamepad(page, url) {
   const walk = [0, -1, 0, 0];
   await hold([], walk);
   await advance(page, 1);
+  assert.deepEqual([...heads], ['head-0.glb'], 'Only load the selected rider for Practice');
   await tap(12, walk); // D-pad up
   await advance(page, (await distance(page)) + 1);
   await page.locator('#signal').waitFor();

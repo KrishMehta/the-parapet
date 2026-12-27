@@ -104,18 +104,6 @@ async function start() {
   progress.value = 0.92;
 
   let troupe: Awaited<ReturnType<typeof company>> | undefined;
-  let casting: Promise<void> | undefined;
-  function assemble() {
-    casting ??= company(scene, low)
-      .then(result => {
-        troupe = result;
-      })
-      .catch(error => {
-        casting = undefined;
-        throw error;
-      });
-    return casting;
-  }
 
   let clock = 0,
     budget = 0,
@@ -173,7 +161,8 @@ async function start() {
     if (id !== heroId || (mode === 'story' && !troupe)) {
       show('loading');
       try {
-        if (mode === 'story' && !troupe) await assemble();
+        // Building the cast during a solo run can stall the first few steps.
+        if (mode === 'story' && !troupe) troupe = await company(scene, low);
         if (heroId !== id) {
           const next = await createRider(id, { shadows: !low });
           hero.dispose();
@@ -419,9 +408,6 @@ async function start() {
   lens.render();
   show('home');
   loader.hidden = true;
-  void assemble().catch(() => {
-    /* Retry when the story is selected. */
-  });
   paint();
 }
 

@@ -15,7 +15,7 @@ Open the local address printed by Vite. All the models, portraits, terrain, mate
 
 ## The Crossing
 
-Choose **Conscription Day** to play as Violet. You have one life. Skip the introduction with Space, A on a gamepad or Skip on the screen. The storm sequence and timer start when you move forward at the opening. Retry starts at the opening.
+Choose **Conscription Day** to play as Violet. The first selection loads the seven supporting riders. Practice and Time Trial load only the selected rider. You have one life in the story. Skip the introduction with Space, A on a gamepad or Skip on the screen. The storm sequence and timer start when you move forward at the opening. Retry starts at the opening.
 
 Use **Practice** to repeat the same gusts without Jack. Turn balance guidance on or off in Settings. **Time Trial** uses the same conditions on each attempt and saves your fastest finish. Select **Change rider** on the title screen to choose any of the eleven riders for either mode.
 

@@ -105,16 +105,25 @@ function takeStep(camera: T.PerspectiveCamera, yaw: number, pitch: number, fov: 
 }
 
 export async function company(scene: T.Scene, low: boolean) {
-  const [rhi, xaden, jack, candidate, scribe, first, second] = await Promise.all([
-    createRider(1, { background: low, inverseBoots: true }),
-    createRider(8, { background: low, officer: true }),
-    createRider(4, { background: true }),
-    createRider(10, { background: true }),
-    createRider(7, { background: true, officer: true }),
-    createRider(3, { background: true }),
-    createRider(6, { background: true })
-  ]);
-  const cast = [rhi, xaden, jack, candidate, scribe, first, second];
+  const roles = [
+    () => createRider(1, { background: low, inverseBoots: true }),
+    () => createRider(8, { background: low, officer: true }),
+    () => createRider(4, { background: true }),
+    () => createRider(10, { background: true }),
+    () => createRider(7, { background: true, officer: true }),
+    () => createRider(3, { background: true }),
+    () => createRider(6, { background: true })
+  ];
+  // Retry only the roles affected by a missing download. Don't retain half
+  // a cast if the connection stays down and the player returns to the menu.
+  const results = await Promise.allSettled(roles.map(load => load().catch(load)));
+  const cast = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+  const failure = results.find(result => result.status === 'rejected');
+  if (failure) {
+    for (const rider of cast) rider.dispose();
+    throw failure.reason;
+  }
+  const [rhi, xaden, jack, candidate, scribe, first, second] = cast;
   for (const r of cast) scene.add(r.group);
   if (!low) reflectRider(rhi.group);
   const hide = () => {
