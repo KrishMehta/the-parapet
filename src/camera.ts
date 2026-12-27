@@ -123,7 +123,8 @@ export function follow(
     camera.fov = 72;
     camera.rotation.set(pitch, yaw, 0, 'YXZ');
     camera.position.copy(hero.eye);
-    if (sim.state === 'pull' && !reduced) camera.rotation.x -= 0.78 * Math.sin(Math.PI * sim.pull) ** 2;
+    if (sim.state === 'pull' && !reduced)
+      camera.rotation.x = Math.max(-Math.PI / 2, pitch - 1.25 * Math.sin(Math.PI * sim.pull) ** 2);
     if (!hang && !drop && !reaching && sim.state !== 'slip') {
       camera.position.y = root.y + 1.605 - 0.36 * sim.crouch;
       if (reduced) {

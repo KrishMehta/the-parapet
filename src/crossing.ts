@@ -5,8 +5,8 @@ export const HALF_WIDTH = 0.23;
 export const GRADE = 0.05;
 export const DROP = 61;
 export const RISE = GRADE * LENGTH;
-export const START = -0.36;
-export const JACK_START = 8.4;
+export const START = -1.47;
+export const JACK_START = 9.45;
 export const clamp = (x: number, min = 0, max = 1) => Math.min(max, Math.max(min, x));
 export const mix = (a: number, b: number, u: number) => a + (b - a) * u;
 export const smooth = (x: number) => clamp(x) ** 2 * (3 - 2 * clamp(x));
@@ -304,7 +304,7 @@ export class Crossing {
       this.enter('safe', 'safe');
     } else if (this.distance < 0) {
       // The opening through the real turret is wider than the stone beyond.
-      const rim = 0.74;
+      const rim = 0.86;
       this.x = clamp(this.x, -rim, rim);
     } else if (Math.abs(this.x) > HALF_WIDTH || this.restingTime > 0.11) {
       this.side = Math.sign(this.x || foot.x);
