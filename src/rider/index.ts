@@ -57,11 +57,11 @@ function useHead(head: THREE.Group) {
 }
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-const path = import.meta.env.BASE_URL + 'rider/';
 
 function asset(name: string): Promise<THREE.Group> {
   let promise = library.get(name);
   if (!promise) {
+    const path = import.meta.env.BASE_URL + 'rider/';
     promise = loader.loadAsync(path + name + '.glb')
       .then(({ scene }) => {
         const costume = name.startsWith('uniform-');

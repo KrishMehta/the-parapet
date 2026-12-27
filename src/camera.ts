@@ -1,6 +1,6 @@
 import * as T from 'three';
 
-import { type Crossing, GRADE, height, clamp, smooth, hand } from './crossing';
+import { type Crossing, GRADE, LENGTH, height, clamp, smooth, hand, mix } from './crossing';
 import { pullPose, type Rider, type RiderPose } from './rider';
 
 export type View = 'first' | 'third';
@@ -35,15 +35,20 @@ export function poseRider(hero: Rider, sim: Crossing, dt: number) {
     pose.progress = sim.pull;
     pose.leftHand = hand(side, distance, true);
     pose.rightHand = hand(side, distance, false);
-  } else if (falling) {
-    hero.group.rotation.y = side * Math.min(1.3, sim.age * 1.4);
+  } else if (state === 'reach') {
+    hero.group.rotation.y = (side * sim.turn * Math.PI) / 2;
+    pose.state = 'reach';
+    pose.balance = 0;
+    pose.crouch = 0;
+    pose.progress = sim.reach;
+    pose.leftHand = hand(side, distance, true);
+    pose.rightHand = hand(side, distance, false);
+  } else if (falling || state === 'slip') {
+    pose.state = 'fall';
+    hero.group.rotation.y = (side * sim.turn * Math.PI) / 2;
   } else {
     pose.leftFoot = feet.left;
     pose.rightFoot = feet.right;
-    if (state === 'slip') {
-      pose.state = 'fall';
-      hero.group.rotation.y = (side * smooth(sim.age / 0.5) * Math.PI) / 2;
-    }
   }
   hero.update(dt, pose);
 }
@@ -51,33 +56,85 @@ export function poseRider(hero: Rider, sim: Crossing, dt: number) {
 const aim = new T.Vector3();
 const arm = new T.Vector3();
 
-export function follow(camera: T.PerspectiveCamera, hero: Rider, sim: Crossing, view: View, look: Look, bob: boolean) {
+/** Keep the aim point over the feet. Raise an orbit crossing the lip instead of cutting through it. */
+function chase(
+  camera: T.PerspectiveCamera,
+  root: T.Vector3,
+  sim: Crossing,
+  pitch: number,
+  yaw: number,
+  grip: number,
+  falling: boolean
+) {
+  const radius = mix(3.12, 2.65, grip);
+  const forward = Math.cos(yaw),
+    across = Math.sin(yaw);
+  // A slight shoulder offset reveals the two edges ahead of the boots.
+  const offset = 0.51 * (1 - grip) * (falling ? 0 : 1) * Math.cos(pitch);
+  const opposite = smooth((0.01 - sim.side * across) / 0.78);
+  const above = grip * opposite;
+  aim.copy(root);
+  aim.y += mix(1.02 - 0.19 * sim.crouch, 0.99, grip);
+  aim.y = mix(aim.y, Math.max(aim.y, height(sim.distance) + 0.13), above);
+  aim.x += forward * offset;
+  aim.z -= across * offset;
+  const elevation = clamp(pitch - mix(0.219, 0.121, grip), -1.568, 0.17);
+  const tilt = Math.min(elevation, 0.17 - above * 1.19);
+  camera.rotation.set(tilt, yaw, 0, 'YXZ');
+  arm.set(0, 0, radius).applyQuaternion(camera.quaternion);
+  camera.position.copy(aim).add(arm);
+  const p = camera.position;
+  const deck = height(-p.z);
+  const tower = p.z > -0.22 && p.x * p.x + (p.z - 5) ** 2 < 28.1;
+  const gate = p.z < -LENGTH + 0.65;
+  if ((!falling && !grip) || tower || gate) {
+    const keep = (tower && Math.abs(p.x) > 0.83 && p.z < 1.52) || (gate && Math.abs(p.x) > 1.06);
+    const floor = deck + (keep ? 1.93 : 0.36);
+    if (p.y < floor) {
+      p.y = floor;
+      camera.rotation.x = Math.atan2(aim.y - p.y, Math.hypot(p.x - aim.x, p.z - aim.z));
+    }
+  }
+  if ((grip || falling) && p.y < deck + 0.24 && Math.abs(p.x) < 0.36 && sim.side !== 0) {
+    p.x = sim.side * 0.39;
+    camera.lookAt(aim);
+  }
+}
+
+export function follow(
+  camera: T.PerspectiveCamera,
+  hero: Rider,
+  sim: Crossing,
+  view: View,
+  look: Look,
+  bob: boolean,
+  reduced = false
+) {
   const root = hero.group.position;
   const hang = sim.state === 'hang' || sim.state === 'pull';
   const drop = sim.state === 'fall' || sim.state === 'lost';
-  const yaw = (hang ? hero.group.rotation.y : 0) + look.yaw + (look.back ? Math.PI : 0);
+  const reaching = sim.state === 'reach';
+  const grip = hang ? 1 - smooth((sim.pull - 0.64) / 0.36) : reaching ? smooth(sim.reach) : 0;
+  const heading = drop ? (sim.side * Math.min(1.24, sim.turn) * Math.PI) / 2 : hero.group.rotation.y;
+  const yaw = heading + look.yaw + (look.back ? Math.PI : 0);
   const pitch = clamp(look.pitch, -Math.PI / 2, 1.46);
   hero.setFirstPerson(view === 'first');
   if (view === 'first') {
     camera.fov = 72;
     camera.rotation.set(pitch, yaw, 0, 'YXZ');
     camera.position.copy(hero.eye);
-    if (!hang && !drop && sim.state !== 'slip') {
+    if (sim.state === 'pull' && !reduced) camera.rotation.x -= 0.78 * Math.sin(Math.PI * sim.pull) ** 2;
+    if (!hang && !drop && !reaching && sim.state !== 'slip') {
       camera.position.y = root.y + 1.605 - 0.36 * sim.crouch;
-      if (bob) camera.position.y += 0.018 * Math.sin(sim.feet.phase * 2) * clamp(Math.abs(sim.speed));
+      if (reduced) {
+        camera.position.x = root.x;
+        camera.position.z = root.z - 0.12;
+      }
+      if (bob && !reduced) camera.position.y += 0.018 * Math.sin(sim.feet.phase * 2) * clamp(Math.abs(sim.speed));
     }
   } else {
     camera.fov = 59;
-    const distance = hang ? 2.44 : 2.93;
-    aim.copy(root);
-    aim.y += hang ? 1.06 : 1.14 - 0.17 * sim.crouch;
-    const tilt = clamp(pitch - 0.095, -1.568, 0.91);
-    camera.rotation.set(tilt, yaw, 0, 'YXZ');
-    arm.set(0, 0, distance).applyQuaternion(camera.quaternion);
-    camera.position.copy(aim).add(arm);
-    if (!drop && !hang) {
-      camera.position.y = Math.max(camera.position.y, height(-camera.position.z) + 0.35);
-    }
+    chase(camera, root, sim, pitch, yaw, grip, drop);
   }
   camera.updateProjectionMatrix();
   return yaw;

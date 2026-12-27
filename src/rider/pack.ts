@@ -1,5 +1,5 @@
 import {
-  BufferGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, Mesh, SphereGeometry,
+  BufferGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, Group, Mesh, SphereGeometry,
   TubeGeometry, Vector3, type MeshStandardMaterial
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -9,7 +9,7 @@ import { clamp } from './recovery';
 
 // The two reusable meshes each use one draw and the same leather atlas as
 // the fitted uniform. Measurements below are relative to the chest bone.
-const cuts = new Map<boolean, BufferGeometry>();
+const cuts = new Map<boolean, ReturnType<typeof pattern>>();
 const hide = [0.012, 0.015, 0.47, 0.47];
 const brass = [0.006, 0.585, 0.32, 0.048];
 const welt = [0.007, 0.552, 0.485, 0.019];
@@ -61,6 +61,56 @@ function pattern(low: boolean) {
     add(tube, pigment, tile);
   }
 
+  // Transport a narrow, bevelled strip over the shoulders, then fold it
+  // beneath each arm. Use an outward guide to keep the leather flat as the
+  // strap turns from the front of the jacket around to the back.
+  function strap(sign: number) {
+    const path = [
+      [.089, .143, .128, 0, .3, 1], [.098, .213, .092, .12, .67, .7],
+      [.116, .25, .039, .23, .9, .39], [.12, .255, -.016, .24, 1, -.06],
+      [.115, .231, -.077, .3, .7, -.67], [.105, .172, -.111, .44, .05, -.83],
+      [.102, .116, -.121, .55, 0, -.81], [.109, .063, -.103, .68, 0, -.74],
+      [.122, .009, -.076, .8, 0, -.54], [.141, -.029, -.021, 1, 0, -.12],
+      [.135, -.055, .054, .91, 0, .32], [.113, -.067, .127, .78, .19, .48],
+      [.088, -.066, .174, .47, .2, .62]
+    ];
+    const centre = new CatmullRomCurve3(path.map(([x,y,z]) => new Vector3(sign * x, y, z)));
+    const facing = new CatmullRomCurve3(path.map(([,,,x,y,z]) => new Vector3(sign * x, y, z)));
+    const section = [[1,.48], [.88,1], [-.88,1], [-1,.48], [-1,-.48], [-.88,-1], [.88,-1], [1,-.48]];
+    const steps = (path.length - 1) * (low ? 1 : 3);
+    const position: number[] = [], uv: number[] = [], triangles: number[] = [];
+    const welts: Point[][] = [[], []];
+    const vertices = section.length;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const p = centre.getPoint(t), tangent = centre.getTangent(t);
+      const width = tangent.clone().cross(facing.getPoint(t)).normalize();
+      const surface = width.clone().cross(tangent).normalize();
+      const end = clamp((t - .56) / .21);
+      width.multiplyScalar(.0195 - .005 * end);
+      surface.multiplyScalar(.0057 - .0014 * end);
+      for (let j = 0; j < vertices; j++) {
+        const [x, h] = section[j];
+        const point = p.clone().addScaledVector(width, x).addScaledVector(surface, h);
+        position.push(point.x, point.y, point.z);
+        uv.push(t, .5 + .5 * x);
+        if (j === 1 || j === 2) welts[j - 1].push([point.x, point.y, point.z]);
+        if (i === steps) continue;
+        const a = i * vertices + j, b = i * vertices + (j + 1) % vertices;
+        triangles.push(a, a + vertices, b, b, a + vertices, b + vertices);
+      }
+    }
+    const strip = new BufferGeometry();
+    strip.setIndex(triangles);
+    strip.setAttribute('position', new Float32BufferAttribute(position, 3));
+    strip.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+    strip.computeVertexNormals();
+    add(strip, 0x443531, belt);
+    if (!low) for (const seam of welts) {
+      binding(seam.filter((_, i) => i % 3 === 0), .00135, 0x775c47);
+    }
+  }
+
   function rivet(x: number, y: number, z: number) {
     const stud = new SphereGeometry(0.0044, low ? 5 : 8, low ? 3 : 5).scale(1, 1, 0.6);
     add(stud.translate(x, y, z), 0xcda56f, brass);
@@ -89,28 +139,36 @@ function pattern(low: boolean) {
       binding([[sign * 0.141, -0.093, 0.246], [sign * 0.151, 0.006, 0.239],
         [sign * 0.155, 0.13, 0.249]], 0.003, 0x8c7057);
     }
-    // The straps run over the shoulders beneath the jacket's top plates.
-    binding([[sign * 0.091, 0.139, 0.149], [sign * 0.103, 0.22, 0.097], [sign * 0.123, 0.249, 0.012],
-      [sign * 0.13, 0.18, -0.085], [sign * 0.135, 0.102, -0.138], [sign * 0.137, -0.01, -0.12],
-      [sign * 0.159, -0.082, -0.03], [sign * 0.107, -0.076, 0.172]], 0.0084, 0x473b35, belt, 2.1);
   }
   rivet(0, -0.047, 0.312);
-  return mergeGeometries(pieces);
+  const bag = mergeGeometries(pieces);
+  pieces.length = 0;
+  strap(-1);
+  strap(1);
+  return { bag, harness: mergeGeometries(pieces) };
 }
 
 export function rucksack(material: MeshStandardMaterial, low: boolean, broad: boolean) {
   if (!cuts.has(low)) cuts.set(low, pattern(low));
-  const mesh = new Mesh(cuts.get(low)!, material);
+  const cut = cuts.get(low)!;
+  const mesh = new Group();
+  const bag = new Mesh(cut.bag, material);
+  const harness = new Mesh(cut.harness, material);
+  mesh.add(bag, harness);
   mesh.name = 'Rucksack';
-  mesh.castShadow = !low;
-  mesh.receiveShadow = true;
-  if (broad) mesh.scale.set(1.084, 1, 1.087);
+  bag.castShadow = !low;
+  bag.receiveShadow = harness.receiveShadow = true;
+  bag.position.z = broad ? -.008 : -.017;
+  if (broad) {
+    bag.scale.set(1.084, 1, 1.087);
+    harness.scale.set(1.14, 1.035, 1.195);
+  }
   return {
     mesh,
     update(sway: number) {
       const load = clamp(sway, -1, 1);
-      mesh.position.x = 0.022 * load;
-      mesh.rotation.set(0.036, 0.05 * load, 0.094 * load);
+      bag.position.x = .018 * load;
+      bag.rotation.set(.026, .035 * load, .091 * load);
     }
   };
 }

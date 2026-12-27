@@ -1,6 +1,6 @@
 import * as T from 'three';
 
-import { clamp, smooth, height, hand, GRADE, LENGTH, RISE, mix, type Crossing } from './crossing';
+import { clamp, smooth, height, hand, GRADE, JACK_START, LENGTH, RISE, mix, type Crossing } from './crossing';
 import { createRider, pullPose, type Rider, type RiderPose } from './rider';
 import { type View, type Look } from './camera';
 import type { SoundEvent } from './audio';
@@ -61,13 +61,13 @@ function actor(r: Rider, dt: number, x: number, d: number, yaw: number, pose: Ri
 
 function climbing(t: number) {
   // Six final risers and a level pace onto the landing. Keep the sole under the planted ankle.
-  const step = t / 0.315;
+  const step = t / 0.277;
   const lift = (i: number) => Math.min(0, (i - 5) * 0.166);
   const boot = (left: boolean) => {
     const phase = step + (left ? 0 : 1);
     const stance = Math.floor(phase / 2) * 2 - (left ? 0 : 1);
     const u = clamp((phase % 2) - 1);
-    const z = (i: number) => Math.max(3.5, 6.09 - i * 0.3);
+    const z = (i: number) => Math.max(3.5, 6.09 - Math.min(i, 5) * 0.3 - Math.max(0, i - 5) * 0.35);
     return {
       x: left ? -0.086 : 0.086,
       y: mix(lift(stance), lift(stance + 2), smooth(u)) + 0.124 * Math.sin(Math.PI * u),
@@ -100,17 +100,11 @@ export async function company(scene: T.Scene, low: boolean) {
   };
   hide();
 
-  const waiting = (dt: number, shade: boolean) => {
+  const waiting = (dt: number) => {
     actor(xaden, dt, -1.04, -1.04, -2.06, { state: 'idle' });
     actor(scribe, dt, 1.74, -1.34, 2.81, { state: 'idle', leftHand: { x: 1.91, y: 1.08, z: 1.76 } });
     actor(first, dt, -2.19, -2.4, -0.73, { untraded: true });
     actor(second, dt, 2.57, -3.19, 0.67, { untraded: true });
-    if (shade) {
-      xaden.group.visible = false;
-      scribe.group.visible = false;
-      first.group.visible = false;
-      second.group.visible = false;
-    }
   };
 
   function crossingAhead(dt: number, d: number, speed: number, wind: number, end: number) {
@@ -133,7 +127,7 @@ export async function company(scene: T.Scene, low: boolean) {
     cast,
     intro(hero: Rider, camera: T.PerspectiveCamera, view: View, t: number, dt: number, still: boolean, look: Look) {
       hide();
-      waiting(dt, false);
+      waiting(dt);
       const trade = clamp((t - 2.2) / 4.4);
       const toFloor = ease(t, 0, 2.17);
       const approach = ease(t, 6.8, 8.71);
@@ -150,7 +144,7 @@ export async function company(scene: T.Scene, low: boolean) {
       hero.setFirstPerson(view === 'first');
       actor(hero, dt, 0, -z, 0, pose, h);
       const withdraw = ease(t, 6.6, 8.45);
-      const start = ease(t, 12.51, 13.53);
+      const start = ease(t, 12.3, 13.06);
       const step = Math.max(0, t - 12.71);
       const lead = step * 1.96 - 0.69;
       if (lead >= 0) crossingAhead(dt, lead, 1.96, 0.09, 0);
@@ -180,15 +174,21 @@ export async function company(scene: T.Scene, low: boolean) {
             balance: ease(t, 10.33, 10.72)
           });
       } else if (incident < 0.51) {
-        const p = ease(incident, 0, 0.51);
+        const p = clamp(incident / 0.51);
         actor(
           candidate,
           dt,
-          0.25 + 0.3 * p,
+          0.25 + 0.3 * smooth(p / 0.72),
           6.31,
-          (p * Math.PI) / 2,
-          { untraded: true, state: 'fall' },
-          height(6.31) - 1.75 * p
+          (smooth(p / 0.82) * Math.PI) / 2,
+          {
+            untraded: true,
+            state: 'reach',
+            progress: p,
+            leftHand: hand(1, 6.31, true),
+            rightHand: hand(1, 6.31, false)
+          },
+          height(6.31) - 1.75 * p * p * (2.7 - 1.7 * p)
         );
       } else if (incident < 1.61) {
         const root = pullPose(1, 6.31, 0);
@@ -254,13 +254,13 @@ export async function company(scene: T.Scene, low: boolean) {
       hide();
       if (sim.mode !== 'story') return;
       const nearest = sim.distance < 12;
-      if (nearest) waiting(dt, false);
+      if (nearest) waiting(dt);
       // When the player sprints from the first step, Rhiannon sprints too.
       const d = Math.max(5.37 + 1.96 * (waitTime + sim.time), sim.distance + 4.91);
       crossingAhead(dt, d, d > sim.distance + 4.92 ? 1.96 : sim.speed, sim.wind, end);
       if (end > 0) return;
       const moving = sim.jack > -1;
-      const turn = ease(sim.time, 8.84, 9.68);
+      const turn = ease(sim.time, JACK_START - 0.7, JACK_START + 0.28);
       actor(jack, dt, -1.07 * (1 - turn), sim.jack - 1.02 * (1 - turn), -0.41 * (1 - turn), {
         untraded: true,
         state: moving ? 'balance' : turn > 0 ? 'move' : 'idle',

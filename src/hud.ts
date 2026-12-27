@@ -159,7 +159,7 @@ export class Hud {
     if (wind !== this.direction) {
       this.direction = wind;
       this.root.dataset.wind = String(wind);
-      label('wind', wind > 0 ? 'Gust  ⟶' : wind < 0 ? '⟵  Gust' : '');
+      label('wind', wind > 0 ? 'Wind right' : wind < 0 ? 'Wind left' : '');
     }
     if (wind)
       label(
@@ -172,7 +172,7 @@ export class Hud {
               ? 'Hold Brace'
               : 'Hold ' + b.brace + ' to brace'
       );
-    const pursued = sim.jackSpeed > 0 && sim.jackGap < 13 && moving;
+    const pursued = sim.jackSpeed > 0 && sim.jackGap < 18 && moving;
     visible('chase', pursued);
     if (pursued) label('chase', 'Jack  ·  ' + Math.ceil(sim.jackGap) + ' m behind');
 
@@ -193,10 +193,9 @@ export class Hud {
       const hint = (key: string, text: string) => '<span><kbd>' + key + '</kbd> ' + text + '</span>';
       this.note(
         device === 'touch' ? 'Drag up on the left to step out' : 'Step out when you’re ready',
-        (device === 'touch' ? '' : hint(b.walk, 'Walk')) +
-          hint(b.shift, 'Balance') +
-          hint(b.brace, 'Brace') +
-          hint(b.view, 'Switch view')
+        device === 'touch'
+          ? hint('Left stick', 'Balance') + hint(b.view, 'Switch view')
+          : hint(b.walk, 'Walk') + hint(b.shift, 'Balance') + hint(b.brace, 'Brace') + hint(b.view, 'Switch view')
       );
     } else if (hang) {
       this.note(

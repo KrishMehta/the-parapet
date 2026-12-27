@@ -5,7 +5,7 @@ export interface Contact {
   z: number;
 }
 
-export type RiderState = 'idle' | 'move' | 'balance' | 'hang' | 'pull' | 'fall' | 'greet' | 'exchange';
+export type RiderState = 'idle' | 'move' | 'balance' | 'reach' | 'hang' | 'pull' | 'fall' | 'greet' | 'exchange';
 
 export interface RiderPose {
   state?: RiderState;

@@ -1,6 +1,6 @@
 import { Bone, Euler, Matrix4, Quaternion, Vector3, type Group, type Skeleton, type SkinnedMesh } from 'three';
 
-import { GRADE, LENGTH, height } from '../crossing';
+import { GRADE, HALF_WIDTH, LENGTH, height } from '../crossing';
 import { clamp, dangling, ease, footprint, mantle, mix } from './recovery';
 import type { Contact, RiderPose } from './pose';
 
@@ -169,12 +169,14 @@ export class Motion {
     const stress = 1 - clamp(pose.grip ?? 1);
     const progress = clamp(pose.progress ?? 0);
     const hanging = state === 'hang' || state === 'pull';
+    const reaching = state === 'reach';
+    const hook = reaching ? ease(0.08, 0.95, progress) : Number(hanging);
     const pull = state === 'pull' ? progress : 0;
     const edge = Math.sign(pose.leftHand?.x || turn || this.group.position.x) || 1;
-    const support = hanging ? mantle(pull) : null;
+    const support = hanging || reaching ? mantle(pull) : null;
     const exchange = state === 'exchange' ? ease(0, 0.23, progress) * (1 - ease(0.77, 1, progress)) : 0;
-    const fall = state === 'fall';
-    const crouch = max(hanging ? 0 : clamp(pose.crouch ?? 0), exchange);
+    const fall = state === 'fall' || reaching;
+    const crouch = max((1 - hook) * clamp(pose.crouch ?? 0), exchange);
     const walking = state === 'move' || state === 'balance';
     const walk = walking ? ease(0.02, 0.83, speed) : 0;
     const run = walking ? ease(1.58, 3.8, speed) : 0;
@@ -189,8 +191,8 @@ export class Motion {
     const breathe = sin(this.breath) * (0.004 + stress * 0.009 + run * 0.003);
     const slope = pose.slope ?? 0;
     return {
-      t: this.time, state, speed, phase: this.phase, cadence, spread: this.spread, breathe,
-      exchange, crouch, lean, wind, stress, progress, hanging, pull, support, edge, fall,
+      t: this.time, state, speed, phase: this.phase, cadence, spread: this.spread * (1 - Number(reaching) * hook), breathe,
+      exchange, crouch, lean, wind, stress, progress, hanging, reaching, hook, pull, support, edge, fall,
       walk, run, slope, vy: pose.vertical ?? 0
     };
   }
@@ -200,11 +202,13 @@ export class Motion {
     if (c.hanging) return dangling(side, edge, pull, t, this.support);
     const pole = vec(side * (0.19 + 0.42 * exchange), 0, -1);
     if (c.fall) {
-      return {
+      const foot = {
         ankle: vec(side * (0.19 + 0.042 * sin(t * 4.5 + side)),
           0.144 + 0.123 * (1 + side * sin(5.44 * t)), side * 0.24 * cos(t * 4.7)),
         pitch: -0.57 - 0.17 * sin(t * 3 + side), yaw: -0.12 * side, pole
       };
+      this.catchStep(foot, side, c);
+      return foot;
     }
     // Simulation contacts take priority over the cosmetic walk used for NPCs.
     if (foot) {
@@ -234,17 +238,49 @@ export class Motion {
     return { ankle: vec(x, h, z), pitch: slope + pitch, yaw: -side * 0.048 * (1 - walk), pole };
   }
 
+  private catchStep(foot: Step, side: number, c: Frame) {
+    const { edge, t } = c;
+    const p = c.reaching ? c.progress : 0;
+    const { position, rotation } = this.group;
+    const yaw = rotation.y;
+    const drop = height(-position.z) - position.y;
+    const near = 1 - ease(0.59, 1.05, abs(position.x));
+    if (!near && !c.reaching) return;
+    const end = dangling(side, edge, 0, t, this.support);
+    const settle = ease(0.56, 0.89, p);
+    const turn = near * max(ease(0, 0.57, abs(yaw)), ease(0, 0.22, drop), ease(0, 0.32, p));
+    const swing = max(ease(0.05, 0.79, p), turn * 0.68);
+    const ankle = foot.ankle;
+    ankle.lerp(vec(side * 0.115, 0.178, side * 0.079 * cos(t * 3.01)), near);
+    ankle.lerp(end.ankle, swing);
+    foot.pitch = mix(mix(foot.pitch, -0.25, near), end.pitch, swing);
+    foot.yaw = mix(foot.yaw, end.yaw, swing);
+
+    // Draw the feet clear as the pelvis turns. The near knee flares out
+    // first, then the boots swing down, following the load on the arms.
+    const angle = yaw + foot.yaw;
+    const clearance = HALF_WIDTH + 0.027 + 0.072 * abs(cos(angle)) + 0.2 * abs(sin(angle));
+    const outside = edge * (position.x + ankle.x * cos(yaw) + ankle.z * sin(yaw));
+    const clear = near * max(ease(0, 0.16, p), ease(0, 0.064, drop)) * (1 - settle);
+    const shift = edge * max(0, clearance - outside) * clear;
+    const trail = -edge * side * 0.083 * clear;
+    ankle.x += cos(yaw) * shift - sin(yaw) * trail;
+    ankle.z += sin(yaw) * shift + cos(yaw) * trail;
+    const flare = mix(0.38, side === edge ? 1.79 : 2.58, turn);
+    foot.pole.set(side * sin(flare), 0, -cos(flare)).lerp(end.pole, settle);
+  }
+
   private torso(c: Frame, feet: Step[]) {
     const { t, walk, run, phase, lean, breathe, crouch, support, exchange } = c;
     const b = this.bones;
     const yaw = -0.101 * cos(phase - 0.6) * walk;
     const sway = 0.021 * sin(phase + 0.4) * walk + 0.037 * lean - 0.027 * exchange;
     const off = 0.004 + 0.109 * crouch;
-    const pitch = support?.pitch ?? (0.04 + 0.182 * run + 0.635 * crouch + 0.116 * exchange);
+    const pitch = mix(0.04 + 0.182 * run + 0.635 * crouch + 0.116 * exchange, support?.pitch ?? 0, c.hook);
     let height = 0.92 + breathe * 0.36 - crouch * 0.319 - exchange * 0.071;
     height -= walk * (0.032 + 0.019 * cos((phase - 0.23) * 2)) + 0.021 * run;
     const pelvis = b.Pelvis;
-    if (support) pelvis.bone.position.set(0, support.hip, 0);
+    if (support) pelvis.bone.position.set(sway * (1 - c.hook), mix(height, support.hip, c.hook), off * (1 - c.hook));
     else {
       pelvis.bone.position.set(sway, height, off);
       pelvis.local(-run * 0.032, yaw, -0.035 * walk * sin(phase) - lean * 0.062);
@@ -261,11 +297,11 @@ export class Motion {
       pelvis.bone.position.y = height;
     }
     pelvis.local(-run * 0.032, yaw, -0.035 * walk * sin(phase) - lean * 0.062);
-    const effort = c.hanging ? (0.002 + c.stress * 0.012) * sin(t * 24.3) : 0;
-    b.Spine.local(-pitch * 0.46 + breathe + effort, -yaw * 0.91, -0.125 * lean + (c.fall ? 0.055 * sin(4.7 * t) : 0));
+    const effort = c.hook * (0.002 + c.stress * 0.012) * sin(t * 24.3);
+    b.Spine.local(-pitch * 0.46 + breathe + effort, -yaw * 0.91, -0.125 * lean + (c.fall ? 0.055 * sin(4.7 * t) * (1 - c.hook) : 0));
     b.Chest.local(-pitch * 0.68 + breathe * 1.61 + effort,
       -yaw * 1.48 + 0.01 * cos(t * 1.22), -0.13 * lean + 0.022 * c.spread * sin(t * 3.4));
-    const look = c.hanging ? 0.225 * (1 - ease(0.25, 0.86, c.pull)) : c.fall ? -0.26 : -0.334 * exchange;
+    const look = mix(c.fall ? -0.26 : -0.334 * exchange, 0.225 * (1 - ease(0.25, 0.86, c.pull)), c.hook);
     b.Neck.local(pitch * 0.39 + 0.012 * cos(t) + look * 0.4, 0.022 * sin(t * 0.82), 0.07 * lean);
     b.Head.local(pitch * 0.36 + 0.018 * sin(t * 0.85) + look * 0.6,
       yaw * 0.62 + 0.046 * sin(t * 0.74), 0.066 * lean + 0.011 * sin(0.59 * t));
@@ -279,11 +315,12 @@ export class Motion {
     const arm = b['Upper' + key], fore = b['Fore' + key], hand = b['Palm' + key];
     const clavicle = b['Shoulder' + key];
     const oscillation = cos(phase - 0.6 + 0.47 * run) * -side;
-    const lock = c.hanging ? 1 - ease(0.64, 0.755, pull) : 0;
+    const lock = c.reaching ? ease(0.26 + (side === c.edge ? 0.054 : 0), 0.94, c.progress)
+      : c.hanging ? 1 - ease(0.64, 0.755, pull) : 0;
     const rise = lock * (1 - ease(0, 0.31, pull));
     clavicle.bone.position.copy(clavicle.bind);
     clavicle.local(0, side * (0.061 + 0.094 * oscillation * walk + 0.226 * lock + 0.21 * exchange),
-      side * (-0.045 + 0.145 * spread + 0.41 * rise + (c.fall ? 0.187 : 0) + c.breathe * 3));
+      side * (-0.045 + 0.145 * spread + 0.41 * rise + (c.fall ? 0.187 * (1 - c.hook) : 0) + c.breathe * 3));
     const origin = arm.origin();
     const a = -0.125 - walk * (0.28 + 0.55 * run) * oscillation - 0.147 * run;
     const f = a + 0.293 + run * (0.88 + 0.36 * ease(0.12, 0.9, -oscillation)) + 0.11 * walk + c.breathe * 2;
@@ -347,13 +384,13 @@ export class Motion {
       const lift = ease(0.55, 0.645, pull) * (1 - ease(0.76, 0.946, pull));
       wrist.lerp(vec(side * 0.379, support.hip - support.height + 0.357, -0.227), lift);
     }
-    if (lock > 0 || (point && !c.hanging)) {
-      const pressure = c.hanging ? lock : 1;
+    if (lock > 0 || (point && !c.support)) {
+      const pressure = c.support ? lock : 1;
       const broad = b.UpperR.bind.x > 0.138;
       const target = point ? this.local(point) : vec(side * 0.22, 1.75, -0.32);
       const press = ease(0.14, 0.41, pull);
       q = gripFrame(side, vec(0, 0.83 * (1 - press), -0.55 - 0.45 * press), vec(0, -0.39 - press, -0.69));
-      if (c.hanging) {
+      if (c.support) {
         const plane = angles(0, c.edge * Math.PI / 2 - this.group.rotation.y, c.edge * Math.atan(GRADE));
         q.premultiply(plane);
       }
@@ -365,6 +402,13 @@ export class Motion {
       const span = (broad ? 0.094 : 0.089) - 0.004 * press;
       const palm = vec(-side * inset, -span, 0.002).applyQuaternion(angles(0, 0, side * bindArm)).applyQuaternion(q);
       wrist.lerp(target.sub(palm), pressure);
+      if (c.reaching) {
+        // Sweep over the lip. Curl the fingers down only once the wrist
+        // has arrived outside the wall and the forearm can bear weight.
+        const arc = sin(Math.PI * pressure);
+        wrist.y += 0.12 * arc;
+        wrist.z += 0.096 * arc;
+      }
       pole.lerp(vec(side * 0.88, -0.31 + 0.46 * press, 0.5), pressure);
       blend = pressure;
       grip = mix(grip, broad ? 0.322 - 0.34 * press - 0.156 * press ** 2 : 0.37 - 0.422 * press - 0.207 * press ** 2, pressure);
@@ -427,7 +471,7 @@ export class Motion {
       const weight = mesh.morphTargetInfluences!;
       if (ids.Blink != null) weight[ids.Blink] = blink;
       if (ids.Glance != null) weight[ids.Glance] = 0.16 * sin(t * 1.13 + 0.7) - 0.23 * c.lean;
-      if (ids.Look != null) weight[ids.Look] = c.hanging ? 0.46 : 0.16 * sin(t * 0.65) - 0.38 * walk;
+      if (ids.Look != null) weight[ids.Look] = mix(0.16 * sin(t * 0.65) - 0.38 * walk, 0.46, c.hook);
       if (ids.Breathe != null) weight[ids.Breathe] = (0.18 + 0.41 * c.stress + 0.32 * run) * (0.62 + 0.38 * cos(this.breath));
       if (ids.Smile != null) weight[ids.Smile] = c.state === 'greet' ? ease(0, 0.45, c.progress) : 0;
     }

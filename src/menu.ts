@@ -201,7 +201,7 @@ export class Menu {
       text = `<section class="folio result">
         ${heading(modes[sim.mode], won ? 'Across' : 'Fallen')}
         <p>${won ? result : tip}</p>
-        <div class="record">${won ? timeLabel(sim.time) : Math.floor(Math.max(0, sim.distance)) + ' m'}<small>${won ? (record ? 'New personal best' : sim.mode === 'trial' ? 'Best ' + timeLabel(p.best) : 'Riders Quadrant') : 'of 70 m'}</small></div>
+        <div class="record">${won ? timeLabel(sim.time) : Math.floor(Math.max(0, sim.ledge)) + ' m'}<small>${won ? (record ? 'New personal best' : sim.mode === 'trial' ? 'Best ' + timeLabel(p.best) : 'Riders Quadrant') : 'of 70 m'}</small></div>
         <div class="menu">${action('retry', won ? 'Cross again' : 'Retry', true)}
         ${!won && sim.mode !== 'practice' ? action('practice', 'Practice') : ''}
         ${action('home', 'Return to title')}</div>

@@ -94,3 +94,78 @@ test('an edge catch on either side allows a pull or an exhausted fall', () => {
     }
   }
 });
+
+test('timed dashes and braces win with different reaction times and frame rates', () => {
+  for (const rate of [30, 60, 120])
+    for (const delay of [0.16, 0.31, 0.53, 0.82]) {
+      const period = Math.round(1 / STEP / rate);
+      let warning = false,
+        at = 0,
+        tick = 0;
+      const sim = run('story', (s, i) => {
+        i.dash = true;
+        if (tick++ % period) return;
+        const warned = Math.abs(s.warning) > 0.04;
+        if (warned !== warning) {
+          at = s.time + delay;
+          warning = warned;
+        }
+        if (s.time >= at) i.brace = warning;
+      });
+      assert.equal(sim.state, 'safe');
+      assert.equal(sim.slips, 0);
+      assert.ok(sim.jackGap > 1 && sim.jackGap < 16);
+    }
+});
+
+test('the chase punishes constant bracing, but practice has no pursuer', () => {
+  const story = run('story', (_, i) => {
+    i.brace = true;
+  });
+  assert.equal(story.state, 'lost');
+  assert.ok(story.jackGap < 2);
+  const solo = run('practice', (_, i) => {
+    i.brace = true;
+  });
+  assert.equal(solo.state, 'walk');
+  assert.equal(solo.jackGap, Infinity);
+});
+
+test('the lip has to be within reach and the catch is a continuous descent', () => {
+  for (const delay of [0.01, 0.25, 0.46, 0.62]) {
+    const sim = new Crossing('practice');
+    const input = { ...resting(), forward: 1 };
+    for (let n = 0; n < 11 / STEP; n++) {
+      const p = sim.drop;
+      input.grab = sim.state === 'slip' && sim.age >= delay;
+      sim.tick(input);
+      if (sim.state === 'reach' || sim.state === 'hang') assert.ok(sim.drop >= p && sim.drop - p < 0.085);
+      if (sim.state === 'hang' || sim.state === 'lost') break;
+    }
+    assert.equal(sim.state, delay > 0.51 ? 'lost' : 'hang');
+  }
+});
+
+test('a fall finishes at the sampled terrain surface without counting the drift as distance walked', () => {
+  const s = new Crossing('practice');
+  const input = { ...resting(), forward: 1 };
+  for (let i = 0; i < 10 / STEP && s.state !== 'lost'; i++) s.tick(input, () => -8.8);
+  assert.equal(s.state, 'lost');
+  assert.ok(Math.abs(height(s.distance) - s.drop + 8.68) < 0.001);
+  assert.ok(s.distance > s.ledge);
+});
+
+test('a short counterstep can regain the stance before a hand catch is needed', () => {
+  const s = new Crossing('practice');
+  const i = { ...resting(), forward: 1 };
+  while (s.time < 2) s.tick(i);
+  i.steer = 1;
+  while (s.x < 0.156 && s.time < 3) s.tick(i);
+  i.steer = 0;
+  while (s.state === 'walk' && s.time < 3.4) s.tick(i);
+  assert.equal(s.state, 'slip');
+  i.steer = -1;
+  for (let n = 0; n < 40 && s.state === 'slip'; n++) s.tick(i);
+  assert.equal(s.state, 'walk');
+  assert.equal(s.catches, 0);
+});

@@ -4,7 +4,7 @@ import { Soundscape } from './audio';
 import { follow, poseRider } from './camera';
 import { contacts } from './contact';
 import { createCourse } from './course';
-import { Crossing, STEP, clamp, smooth, type Mode } from './crossing';
+import { Crossing, JACK_START, STEP, clamp, smooth, type Mode } from './crossing';
 import { Hud } from './hud';
 import { Input } from './input';
 import { reflections } from './light';
@@ -119,7 +119,7 @@ async function start() {
     menu.show(panel, input.device, sim, focus, record);
     input.setContext(play && stage !== 'lobby' ? stage : panel === 'result' ? 'result' : 'menu');
     if (!play) hud.root.hidden = true;
-    sound.pause(!play && stage !== 'lobby' && panel !== 'result');
+    sound.pause(!play && stage !== 'lobby');
     last = performance.now();
     dirty = true;
   }
@@ -327,10 +327,10 @@ async function start() {
       hud.cinema(timer, input.device, prefs, true, true);
     } else if (stage === 'crossing') {
       poseRider(hero, sim, dt);
-      yaw = follow(camera, hero, sim, prefs.view, input.look, prefs.bob && !prefs.reduced);
+      yaw = follow(camera, hero, sim, prefs.view, input.look, prefs.bob, prefs.reduced);
       troupe?.play(sim, dt, wait, 0, camera);
       ({ wind, warning, distance, speed } = sim);
-      if (sim.time >= 9.5) jack = sim.jackGap;
+      if (sim.time >= JACK_START) jack = sim.jackGap;
       hud.play(sim, input.device, prefs);
     } else if (stage === 'arrival') {
       distance = arrival(hero, camera, prefs.view, sim, timer, dt, prefs.reduced, input.look);

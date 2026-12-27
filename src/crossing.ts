@@ -6,12 +6,13 @@ export const GRADE = 0.05;
 export const DROP = 61;
 export const RISE = GRADE * LENGTH;
 export const START = -0.36;
+export const JACK_START = 8.4;
 export const clamp = (x: number, min = 0, max = 1) => Math.min(max, Math.max(min, x));
 export const mix = (a: number, b: number, u: number) => a + (b - a) * u;
 export const smooth = (x: number) => clamp(x) ** 2 * (3 - 2 * clamp(x));
 export const height = (distance: number) => GRADE * clamp(distance, 0, LENGTH);
 export type Mode = 'story' | 'practice' | 'trial';
-export type State = 'ready' | 'walk' | 'slip' | 'hang' | 'pull' | 'fall' | 'lost' | 'safe';
+export type State = 'ready' | 'walk' | 'slip' | 'reach' | 'hang' | 'pull' | 'fall' | 'lost' | 'safe';
 export type Controls = { forward: number; steer: number; dash: boolean; brace: boolean; grab: boolean; pull: boolean };
 export type Contact = { x: number; y: number; z: number };
 export type Cue = 'left' | 'right' | 'slip' | 'catch' | 'fall' | 'pull' | 'safe';
@@ -127,6 +128,10 @@ export class Crossing {
   gust = 0;
   side = 0;
   grip = 1;
+  reach = 0;
+  turn = 0;
+  ledge = START;
+  private from = { x: 0, drop: 0, turn: 0, duration: 0 };
   pull = 0;
   drop = 0;
   vertical = 0;
@@ -149,7 +154,13 @@ export class Crossing {
     return (this.x + this.vx * 0.17 + this.pack * 0.018) / HALF_WIDTH;
   }
   get canReach() {
-    return this.state === 'slip' && this.drop <= 0.61 && Math.abs(this.x) - HALF_WIDTH <= 0.5;
+    return (
+      this.state === 'slip' &&
+      this.distance > 0.29 &&
+      this.distance < LENGTH - 0.29 &&
+      this.drop <= 0.61 &&
+      Math.abs(this.x) - HALF_WIDTH <= 0.5
+    );
   }
 
   private enter(state: State, cue?: Cue) {
@@ -173,7 +184,7 @@ export class Crossing {
     if (this.mode !== 'story') return;
 
     // Jack has his own pace and departure time. His shove is an impulse the player can resist.
-    this.jackSpeed = this.time < 9.5 ? 0 : this.jack < 44 ? 1.24 : 2.22;
+    this.jackSpeed = this.time < JACK_START ? 0 : this.jack < 31 ? 1.36 : this.jack < 54 ? 2.12 : 1.73;
     if (this.shove > 0.75 || this.state === 'pull') this.jackSpeed = 0;
     this.jack = Math.min(this.jack + STEP * this.jackSpeed, this.distance - 0.81);
     this.shove = Math.max(0, this.shove - STEP);
@@ -194,6 +205,7 @@ export class Crossing {
     this.age += STEP;
     this.weather();
     if (this.state === 'fall') {
+      this.turn += STEP * 0.31;
       this.vertical -= 9.81 * STEP;
       this.drop -= this.vertical * STEP;
       this.x += this.vx * STEP;
@@ -202,6 +214,19 @@ export class Crossing {
       if (height(this.distance) - this.drop <= surface + 0.12) {
         this.drop = height(this.distance) - surface - 0.12;
         this.enter('lost');
+      }
+      return;
+    }
+    if (this.state === 'reach') {
+      // Committing to the catch takes time. Turn toward the wall before the hands take the load.
+      const p = (this.reach = clamp(this.age / this.from.duration));
+      this.turn = mix(this.from.turn, 1, smooth(p / 0.82));
+      this.x = mix(this.from.x, this.side * (HALF_WIDTH + 0.32), smooth(p / 0.72));
+      this.drop = mix(this.from.drop, 1.75, p * p * (2.7 - 1.7 * p));
+      if (p === 1) {
+        this.grip = 1;
+        this.catches++;
+        this.enter('hang', 'catch');
       }
       return;
     }
@@ -218,6 +243,7 @@ export class Crossing {
         if (this.pull === 1) {
           this.drop = this.x = this.vx = this.vertical = this.pack = this.packVelocity = this.crouch = 0;
           this.feet = new Feet(this.distance);
+          this.restingTime = this.reach = this.turn = this.pull = 0;
           this.effort = 0.78;
           this.enter('walk');
         }
@@ -246,25 +272,23 @@ export class Crossing {
     this.vx += (force + leg - this.vx * drag) * STEP;
     this.x += this.vx * STEP;
     if (this.state === 'slip') {
+      this.turn = 0.74 * smooth(this.age / 0.58);
       this.vertical -= 4.7 * STEP;
       this.drop -= this.vertical * STEP;
       this.speed *= 0.95;
       if (input.grab && this.canReach) {
-        this.catches++;
-        this.drop = 1.75;
+        this.from = { x: this.x, drop: this.drop, turn: this.turn, duration: 0.46 - 0.165 * (this.drop / 0.61) };
         this.pull = this.speed = this.vx = this.vertical = 0;
-        this.x = this.side * (HALF_WIDTH + 0.32);
-        this.grip = 1;
-        this.enter('hang', 'catch');
+        this.enter('reach');
       } else if (
         this.drop < 0.23 &&
         this.x * this.side < HALF_WIDTH - 0.016 &&
         (steer * this.side < 0 || input.brace)
       ) {
-        this.vertical = this.drop = 0;
+        this.vertical = this.drop = this.restingTime = this.turn = 0;
         this.feet = new Feet(this.distance, this.x);
         this.enter('walk');
-      } else if (!this.canReach) this.fall();
+      } else if (this.drop > 0.61 || Math.abs(this.x) - HALF_WIDTH > 0.5) this.fall();
       return;
     }
 
@@ -275,17 +299,18 @@ export class Crossing {
     const foot = this.feet.planted;
     const missed = -foot.z > 0 && -foot.z < LENGTH && Math.abs(foot.x) > HALF_WIDTH + 0.046;
     this.restingTime = missed ? this.restingTime + STEP : 0;
-    if (this.distance < 0) {
+    if (this.distance >= LENGTH) {
+      this.distance = LENGTH;
+      this.enter('safe', 'safe');
+    } else if (this.distance < 0) {
       // The opening through the real turret is wider than the stone beyond.
       const rim = 0.74;
       this.x = clamp(this.x, -rim, rim);
     } else if (Math.abs(this.x) > HALF_WIDTH || this.restingTime > 0.11) {
       this.side = Math.sign(this.x || foot.x);
       this.slips++;
+      this.ledge = this.distance;
       this.enter('slip', 'slip');
-    } else if (this.distance >= LENGTH) {
-      this.distance = LENGTH;
-      this.enter('safe', 'safe');
     }
   }
 }

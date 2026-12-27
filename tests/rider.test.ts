@@ -6,7 +6,8 @@ import { SkinnedMesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
-import { Crossing, GRADE, HALF_WIDTH, STEP, hand, height, resting } from '../src/crossing';
+import { poseRider } from '../src/camera';
+import { Crossing, Feet, GRADE, HALF_WIDTH, STEP, hand, height, resting } from '../src/crossing';
 import { Motion } from '../src/rider/motion';
 import { createTailoring } from '../src/rider/proportions';
 import { pullPose } from '../src/rider/recovery';
@@ -31,6 +32,7 @@ async function mannequin(cut: string) {
   const { position, skinIndex, skinWeight } = skin.geometry.attributes;
   const soles: number[][] = [[], []];
   const palms: number[][] = [[], []];
+  const knees: number[] = [];
   for (let i = 0; i < position.count; i++) {
     let main = 0;
     for (let j = 1; j < 4; j++) {
@@ -39,6 +41,7 @@ async function mannequin(cut: string) {
     const bone = skin.skeleton.bones[skinIndex.getComponent(i, main)].name;
     const side = Number(bone.endsWith('R'));
     if (/^(Palm|Thumb|Fingers|Tips)/.test(bone)) palms[side].push(i);
+    if (/^(Calf|Thigh)/.test(bone)) knees.push(i);
     if (position.getY(i) < .09) soles[side].push(i);
   }
 
@@ -55,7 +58,13 @@ async function mannequin(cut: string) {
     }
     return nearest;
   }
-  return { scene, motion, soles, palms, gap };
+  const rider = {
+    group: scene, eye: motion.eye,
+    update: (dt: number, pose = {}) => motion.update(dt, pose),
+    setFirstPerson() {},
+    dispose() {}
+  };
+  return { rider, scene, motion, soles, knees, palms, gap };
 }
 
 for (const cut of ['f', 'm']) {
@@ -77,6 +86,30 @@ for (const cut of ['f', 'm']) {
         if (progress <= .64) assert.ok(Math.max(...fingers) < .001);
         if (i === 50) assert.ok(Math.max(...boots) < .001);
       }
+    }
+  });
+
+  test('Early and late catches clear the masonry before both hands take the load (' + cut + ')', async () => {
+    const { rider, scene, soles, knees, palms, gap } = await mannequin(cut);
+    for (const side of sides) for (const delay of [0, .46]) {
+      const sim = new Crossing('practice');
+      sim.state = 'walk';
+      sim.distance = 8;
+      sim.x = (HALF_WIDTH - .002) * side;
+      sim.vx = .51 * side;
+      sim.feet = new Feet(sim.distance, sim.x);
+      sim.tick({ ...resting(), steer: side });
+      assert.equal(sim.state, 'slip');
+      for (let i = 0; i < 140; i++) {
+        sim.tick({ ...resting(), grab: sim.age >= delay });
+        poseRider(rider, sim, STEP);
+        scene.updateMatrixWorld(true);
+        const contact = Math.min(...soles.map(gap), ...palms.map(gap), gap(knees));
+        assert.ok(contact > -.001, 'wall penetration ' + contact + ' at ' + sim.state + ' ' + i);
+        if (sim.state === 'hang') break;
+      }
+      assert.equal(sim.state, 'hang');
+      assert.ok(Math.max(...palms.map(gap)) < .001);
     }
   });
 
