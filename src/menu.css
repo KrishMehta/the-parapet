@@ -106,8 +106,8 @@ small {
 #grade, #hud { pointer-events: none; }
 
 #grade {
-  background: radial-gradient(ellipse at 52% 43%, transparent 48%, #05060a28 78%, #05050975 110%);
-  box-shadow: inset 0 0 7vw #10111828;
+  background: radial-gradient(ellipse at 52% 43%, transparent 55%, #05060a17 81%, #05050949 116%);
+  box-shadow: inset 0 0 6vw #10111814;
 }
 
 #screen { text-shadow: var(--light); isolation: isolate; animation: unveil 0.24s ease-out; }

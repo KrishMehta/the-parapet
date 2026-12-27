@@ -9,6 +9,7 @@ import { Hud } from './hud';
 import { Input } from './input';
 import { reflections } from './light';
 import { Menu, type Panel } from './menu';
+import { photography } from './optics';
 import { createRider, setRiderRain, presets } from './rider';
 import { load, save } from './settings';
 import { storm } from './storm';
@@ -40,7 +41,7 @@ async function start() {
   const prefs = load(matchMedia('(prefers-reduced-motion: reduce)').matches);
   document.body.dataset.still = String(prefs.reduced);
 
-  const renderer = new T.WebGLRenderer({ canvas, antialias: !low, powerPreference: 'high-performance' });
+  const renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = !low;
   renderer.shadowMap.type = T.PCFShadowMap;
   const camera = new T.PerspectiveCamera(72, 1, 0.021, 5200);
@@ -97,6 +98,7 @@ async function start() {
   const weather = storm(scene, low);
   const contact = contacts(scene);
   reflections(renderer, scene);
+  const lens = photography(renderer, scene, camera, low);
   T.DefaultLoadingManager.onProgress = () => {};
   progress.value = 0.92;
 
@@ -380,7 +382,7 @@ async function start() {
     });
     for (const event of sim.events) sound.play(event);
     sim.events.length = 0;
-    renderer.render(scene, camera);
+    lens.render({ time: clock, distance, wind, exposure, rain, reduced: prefs.reduced });
     if ((stage === 'crossing' && sim.state === 'lost') || (stage === 'arrival' && timer >= ENDING)) enter('result');
   }
 
@@ -391,16 +393,16 @@ async function start() {
     input.poll(dt);
     if (playing() && stage === 'crossing') paceRendering(dt);
     if (playing() || (stage === 'lobby' && !document.hidden)) frame(dt);
-    else if (dirty) renderer.render(scene, camera);
+    else if (dirty) lens.render();
     dirty = false;
     requestAnimationFrame(paint);
   };
 
   title(hero, camera, 0, 0, prefs.reduced);
   valley.update(0, camera, 0);
-  await renderer.compileAsync(scene, camera);
+  await lens.prepare();
   progress.value = 1;
-  renderer.render(scene, camera);
+  lens.render();
   show('home');
   loader.hidden = true;
   void assemble().catch(() => {
