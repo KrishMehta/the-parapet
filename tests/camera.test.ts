@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { Group, PerspectiveCamera, Vector3 } from 'three';
+import { Group, MeshStandardMaterial, PerspectiveCamera, Ray, Scene, Vector3 } from 'three';
+import { Octree } from 'three/addons/math/Octree.js';
 
 import { follow, poseRider, straight, type View } from '../src/camera';
-import { Crossing, STEP, HALF_WIDTH, height, resting } from '../src/crossing';
+import { buildMasonry } from '../src/course';
+import { Crossing, STEP, HALF_WIDTH, LENGTH, START, height, resting } from '../src/crossing';
 import type { Rider } from '../src/rider';
 
 function subject(): Rider {
@@ -70,6 +72,58 @@ test('the chase camera clears the lip throughout the orbit on either side', () =
           assert.ok(camera.position.distanceTo(hero.group.position) > 1);
           assert.ok(camera.quaternion.toArray().every(Number.isFinite));
         }
+    }
+  }
+});
+
+test('the landing orbit clears the arch, lamps, standards, ledger and battlements', () => {
+  const scene = new Scene();
+  const stone = new MeshStandardMaterial();
+  const mat = new Proxy({}, { get: () => stone }) as Parameters<typeof buildMasonry>[1]['mat'];
+  buildMasonry(scene, { mat });
+  const world = new Octree();
+  world.maxLevel = 6;
+  world.trianglesPerLeaf = 32;
+  world.fromGraphNode(scene);
+
+  const ray = new Ray();
+  const camera = new PerspectiveCamera(59, 16 / 9, 0.021, 5200);
+  const hero = subject();
+  const sim = new Crossing('practice');
+  sim.state = 'walk';
+  for (const distance of [START, -0.5, 0.1, 1.9, 3, LENGTH - 1.5, LENGTH - 0.1]) {
+    sim.distance = distance;
+    for (const x of [-0.22, 0, 0.22]) {
+      sim.x = x;
+      sim.crouch = Number(x < 0);
+      poseRider(hero, sim, STEP);
+      const last = camera.position.clone();
+      for (let j = 0; j <= 120; j++) {
+        follow(camera, hero, sim, 'third', { yaw: (j * Math.PI) / 60, pitch: 0.45, back: false }, false);
+        if (j) assert.ok(camera.position.distanceTo(last) < 0.44, 'discontinuous orbit at ' + distance);
+        last.copy(camera.position);
+        for (const h of [0.082, 0.9, 1.5 - 0.43 * sim.crouch]) {
+          ray.origin.set(x, height(distance) + h, -distance);
+          ray.direction.copy(camera.position).sub(ray.origin);
+          const length = ray.direction.length();
+          ray.direction.normalize();
+          const hit = world.rayIntersect(ray);
+          assert.ok(!hit || hit.distance > length + 0.021, 'blocked at ' + distance + ' m, angle ' + j * 3);
+        }
+      }
+    }
+  }
+
+  // Probe the real top and both vertical edges, away from the 2 mm mortar seams.
+  ray.direction.set(0, -1, 0);
+  for (const distance of [0.19, 8.16, 26.16, 38.14, LENGTH - 0.15]) {
+    for (const side of [-1, 1]) {
+      ray.origin.set(side * (HALF_WIDTH - 0.01), height(distance) + 1, -distance);
+      const cap = world.rayIntersect(ray);
+      assert.ok(cap && Math.abs(cap.distance - 1) < 0.001);
+      ray.origin.x = side * (HALF_WIDTH + 0.001);
+      const off = world.rayIntersect(ray);
+      assert.ok(!off || off.distance > 1.3);
     }
   }
 });

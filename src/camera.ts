@@ -1,6 +1,6 @@
 import * as T from 'three';
 
-import { type Crossing, GRADE, LENGTH, height, clamp, smooth, hand, mix } from './crossing';
+import { type Crossing, GRADE, LENGTH, RISE, height, clamp, smooth, hand, mix } from './crossing';
 import { pullPose, type Rider, type RiderPose } from './rider';
 
 export type View = 'first' | 'third';
@@ -9,6 +9,7 @@ export const straight = (): Look => ({ yaw: 0, pitch: -0.21, back: false });
 
 // Release the load from the arms without snapping from the held pose to free fall.
 const RELEASE = 0.24;
+export const LANDING_OFFSET = 0.21;
 
 export function poseRider(hero: Rider, sim: Crossing, dt: number) {
   const { state, distance, x, side, feet } = sim;
@@ -58,6 +59,51 @@ export function poseRider(hero: Rider, sim: Crossing, dt: number) {
 const aim = new T.Vector3();
 const arm = new T.Vector3();
 
+// Look over nearby lamps, the roll desk, candidates and flagstaffs. Evaluate
+// the whole sightline, with a soft margin so an orbit does not pop on contact.
+// Each entry is x, z, footprint radius and top above the landing, in metres.
+const turret = [
+  [1.72, 1.86, 0.59, 1.24],
+  [1.74, 1.34, 0.31, 1.77],
+  [-1.27, 1.08, 0.31, 1.8],
+  [-2.19, 2.4, 0.32, 1.76],
+  [2.57, 3.19, 0.32, 1.78]
+];
+const courtyard: number[][] = [];
+for (const side of [-1, 1]) {
+  turret.push([1.35 * side, 0.42, 0.46, 2.06], [2.13 * side, 0.9, 0.21, 4.6], [2.59 * side, 0.98, 0.43, 1.46]);
+  courtyard.push([1.68 * side, -70.32, 0.38, 2.56], [2.9 * side, -70.22, 0.27, 7.1]);
+}
+
+function clearLanding(distance: number, tilt: number, across: number, forward: number, radius: number) {
+  const start = distance < 4;
+  const ground = start ? 0 : RISE;
+  const objects = start ? turret : courtyard;
+  const desired = tilt;
+  for (const [x, z, width, top] of objects) {
+    const dx = x - aim.x;
+    const dz = z - aim.z;
+    const along = dx * across + dz * forward;
+    if (along < 0 || along > radius + width + 0.35) continue;
+    const miss = Math.abs(dx * forward - dz * across) - width;
+    const span = 0.53 + 0.28 * along;
+    if (miss > span) continue;
+    const margin = smooth(1 - miss / span) * smooth(along / 0.48) * smooth((radius + width + 0.35 - along) / 0.85);
+    // Take the shallower arc that clears the top or brings the lens inside the obstacle's radius.
+    const over = Math.atan2(aim.y - ground - top - 0.18, Math.max(0.5, along - width));
+    const inside = -Math.acos(clamp((along - width - 0.32) / radius));
+    tilt = Math.min(tilt, mix(desired, Math.max(-1.24, over, inside), margin));
+  }
+  // The portal above the last stair is taller than the camera boom.
+  if (start && forward > 0) {
+    const x = Math.abs(aim.x + across * 2.85);
+    const nearArch = smooth((aim.z + forward * radius - 3.38) / 0.65) * smooth((x - 0.46) / 0.68);
+    const limit = clamp((3.87 - aim.z) / (forward * radius));
+    tilt = Math.min(tilt, mix(desired, -Math.acos(limit), nearArch));
+  }
+  return tilt;
+}
+
 /** Keep the aim point over the feet. Raise an orbit crossing the lip instead of cutting through it. */
 function chase(
   camera: T.PerspectiveCamera,
@@ -72,7 +118,9 @@ function chase(
   const forward = Math.cos(yaw),
     across = Math.sin(yaw);
   // A slight shoulder offset reveals the two edges ahead of the boots.
-  const offset = 0.51 * (1 - grip) * (falling ? 1 - smooth(sim.age / RELEASE) : 1) * Math.cos(pitch);
+  const endDistance = Math.min(sim.distance, LENGTH - sim.distance);
+  const shoulder = mix(LANDING_OFFSET, 0.51, smooth(endDistance / 4.5));
+  const offset = shoulder * (1 - grip) * (falling ? 1 - smooth(sim.age / RELEASE) : 1) * Math.cos(pitch);
   const opposite = smooth((0.01 - sim.side * across) / 0.78);
   const above = grip * opposite;
   aim.copy(root);
@@ -81,7 +129,18 @@ function chase(
   aim.x += forward * offset;
   aim.z -= across * offset;
   const elevation = clamp(pitch - mix(0.219, 0.121, grip), -1.568, 0.17);
-  const tilt = Math.min(elevation, 0.17 - above * 1.19);
+  let tilt = Math.min(elevation, 0.17 - above * 1.19);
+  if (!falling && endDistance < 4) {
+    const near = smooth((4 - endDistance) / 1.7);
+    tilt = Math.min(tilt, mix(0.17, -0.32, near));
+    tilt = clearLanding(sim.distance, tilt, across, forward, radius);
+    const toward = sim.distance < 4 ? forward : -forward;
+    if (grip && toward > 0) {
+      const space = Math.max(0, endDistance - 0.14);
+      const rise = -Math.acos(clamp(space / (radius * toward)));
+      tilt = Math.min(tilt, mix(tilt, rise, smooth(grip / 0.7)));
+    }
+  }
   camera.rotation.set(tilt, yaw, 0, 'YXZ');
   arm.set(0, 0, radius).applyQuaternion(camera.quaternion);
   camera.position.copy(aim).add(arm);
@@ -90,8 +149,7 @@ function chase(
   const tower = p.z > -0.22 && p.x * p.x + (p.z - 5) ** 2 < 28.1;
   const gate = p.z < -LENGTH + 0.65;
   if ((!falling && !grip) || tower || gate) {
-    const keep = (tower && Math.abs(p.x) > 0.83 && p.z < 1.52) || (gate && Math.abs(p.x) > 1.06);
-    const floor = deck + (keep ? 1.93 : 0.36);
+    const floor = deck + 0.36;
     if (p.y < floor) {
       p.y = floor;
       camera.rotation.x = Math.atan2(aim.y - p.y, Math.hypot(p.x - aim.x, p.z - aim.z));

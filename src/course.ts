@@ -432,14 +432,18 @@ function buttresses(scene: T.Scene, kit: Palette) {
   b.bake(kit, scene, false);
 }
 
-export async function createCourse(scene: T.Scene, low: boolean) {
-  const kit = await materials(low);
-  const damp = wetStone(kit.mat.lip);
-  const paving = wetPaving(kit.mat.cobble);
+export function buildMasonry(scene: T.Scene, kit: Palette) {
   crossing(scene, kit);
   tower(scene, kit);
   courtyard(scene, kit);
   buttresses(scene, kit);
+}
+
+export async function createCourse(scene: T.Scene, low: boolean) {
+  const kit = await materials(low);
+  const damp = wetStone(kit.mat.lip);
+  const paving = wetPaving(kit.mat.cobble);
+  buildMasonry(scene, kit);
   const ambient = new T.HemisphereLight(0xd8e5ff, 0x776559, 1.6);
   const sun = new T.DirectionalLight(0xffebd0, 2.1);
   sun.position.set(8, 11, -6);

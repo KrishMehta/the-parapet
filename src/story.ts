@@ -2,7 +2,7 @@ import * as T from 'three';
 
 import { clamp, smooth, height, hand, GRADE, JACK_START, LENGTH, RISE, START, mix, type Crossing } from './crossing';
 import { createRider, pullPose, type Rider, type RiderPose } from './rider';
-import { type View, type Look } from './camera';
+import { LANDING_OFFSET, type View, type Look } from './camera';
 import type { SoundEvent } from './audio';
 
 export const INTRO = 15.8;
@@ -259,7 +259,7 @@ export async function company(scene: T.Scene, low: boolean) {
         takeStep(camera, yaw, pitch + look.pitch + 0.21, 72);
       } else {
         camera.position.set(
-          0.47 * toFloor + 0.35 * kneel - 1.42 * slipLook + 0.04 * emerge,
+          0.47 * (toFloor - emerge) + 0.35 * kneel - 1.42 * slipLook + LANDING_OFFSET * emerge,
           h + 2.04 + 0.35 * kneel + 0.14 * slipLook + 0.278 * emerge,
           Math.min(8.79, z + 2.56 - 0.33 * kneel + 0.277 * emerge)
         );
@@ -272,7 +272,7 @@ export async function company(scene: T.Scene, low: boolean) {
       }
       return yaw;
     },
-    play(sim: Crossing, dt: number, waitTime: number, end: number, camera: T.PerspectiveCamera) {
+    play(sim: Crossing, dt: number, waitTime: number, end: number, camera: T.PerspectiveCamera, view: View) {
       hide();
       if (sim.mode !== 'story') return;
       const nearest = sim.distance < 12;
@@ -293,7 +293,10 @@ export async function company(scene: T.Scene, low: boolean) {
         balance: sim.wind * 0.18
       });
       // A pursuing rider is never allowed between the camera and the player's shoulders.
-      if (camera.position.distanceToSquared(jack.group.position) < 3.8 || (camera.position.z > -sim.jack && !nearest)) {
+      if (
+        view === 'third' &&
+        (camera.position.distanceToSquared(jack.group.position) < 3.8 || (camera.position.z > -sim.jack && !nearest))
+      ) {
         jack.group.visible = false;
       }
     }
@@ -314,10 +317,12 @@ export function arrival(
   const glimpse = ease(t, 3.59, 6.42);
   const greet = ease(t, 1.12, 2.45);
   const threshold = 1 - ease(t, 0, 1.13);
+  const crouch = sim.crouch * (1 - ease(t, 0, 0.42));
   const d = LENGTH + 4.12 * walk;
   const x = sim.x * (1 - walk);
   actor(hero, dt, x, d, 0.38 * greet, {
     state: 'move',
+    crouch,
     speed: 1.82 * (1 - clamp(t / 3.5)) ** 0.54,
     ...march(d, 0.538, LENGTH + 4.12, s => sim.x * clamp(1 - (s - LENGTH) / 4.12))
   });
@@ -325,14 +330,14 @@ export function arrival(
   const spin = look.yaw + (look.back ? Math.PI : 0);
   if (view === 'first') {
     camera.position.copy(hero.eye);
-    camera.position.y = RISE + 1.62;
+    camera.position.y = RISE + 1.62 - 0.457 * crouch - 0.058 * threshold;
     const pitch = mix(-0.21, -0.041, greet) + 0.36 * glimpse;
     camera.position.y += 0.75 * glimpse;
     takeStep(camera, 0.38 * greet + 0.12 * glimpse + spin, pitch + look.pitch + 0.21, 72 - (still ? 0 : 26 * glimpse));
   } else {
     camera.position.set(
-      x + 0.16 - 0.79 * glimpse + 0.35 * threshold,
-      RISE + 1.99 + 0.43 * glimpse + 0.328 * threshold,
+      x + mix(0.16, LANDING_OFFSET, threshold) - 0.79 * glimpse,
+      RISE + 1.99 + 0.43 * glimpse + 0.328 * threshold - 0.19 * crouch,
       -d + 2.71 + 0.127 * threshold
     );
     takeStep(

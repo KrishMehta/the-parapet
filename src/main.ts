@@ -325,13 +325,13 @@ async function start() {
     } else if (stage === 'crossing') {
       poseRider(hero, sim, dt);
       yaw = follow(camera, hero, sim, prefs.view, input.look, prefs.bob, prefs.reduced);
-      troupe?.play(sim, dt, wait, 0, camera);
+      troupe?.play(sim, dt, wait, 0, camera, prefs.view);
       ({ wind, warning, distance, speed } = sim);
       if (sim.time >= JACK_START) jack = sim.jackGap;
       hud.play(sim, input.device, prefs, input.values);
     } else if (stage === 'arrival') {
       distance = arrival(hero, camera, prefs.view, sim, timer, dt, prefs.reduced, input.look);
-      troupe?.play(sim, dt, wait, Math.max(timer, 0.001), camera);
+      troupe?.play(sim, dt, wait, Math.max(timer, 0.001), camera, prefs.view);
       exposure = 1 - 0.94 * smooth(timer / 1.32);
       rain = 0.31 + 0.69 * exposure;
       wind = sim.wind * exposure;
