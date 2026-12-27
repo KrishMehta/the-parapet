@@ -3,6 +3,8 @@ import { Box3, Color, FogExp2, Frustum, Group, Matrix4, Mesh, RepeatWrapping, ty
 import { academy } from './academy';
 import { alpineRange, asset, sampler, sky } from './atmosphere';
 import { course, escarpment } from './course';
+import { groundQuery } from './ground';
+import { mist } from './mist';
 import { relief } from './relief';
 import { river } from './river';
 
@@ -17,17 +19,18 @@ export async function createValley(scene: Scene, low: boolean) {
     return texture;
   };
   const stone = repeat('cliff.webp');
-  const [clouds, flow, cliff, firs, peaks, wards] = await Promise.all([
+  const [clouds, flow, cliff, strata, firs, peaks, wards] = await Promise.all([
     sampler.loadAsync(asset(low ? 'cirrus-low.webp' : 'cirrus.webp')),
     repeat('flow.webp'),
     stone,
+    repeat('strata.webp'),
     sampler.loadAsync(asset('firs.webp')),
     alpineRange(weather, low, stone),
     academy(weather, low)
   ]);
-  const { land, rock } = relief(weather, low, flow, cliff, firs);
+  const { land, rock } = relief(weather, low, flow, cliff, strata, firs);
   const training = course(weather, cliff);
-  group.add(sky(weather, clouds, flow), ...peaks, wards, land, river(weather, low, flow, rock), escarpment(rock, low), training.group);
+  group.add(sky(weather, clouds, flow), ...peaks, wards, land, river(weather, low, flow, rock), escarpment(rock, low), training.group, mist(weather, low, flow));
   scene.background = new Color(0x75899a);
   scene.fog = new FogExp2(0x8ca3b3, 0.0046);
   scene.add(group);
@@ -44,12 +47,13 @@ export async function createValley(scene: Scene, low: boolean) {
     chunks.push({ node, box: box.expandByScalar(1) });
   });
   return {
+    ground: groundQuery(group, rock),
     update(time: number, camera: PerspectiveCamera, wind: number) {
       const dt = Math.max(0, Math.min(0.25, time - weather.weatherTime.value));
       weather.weatherTime.value = time;
       weather.wind.value = wind;
       weather.drift.value += dt * (0.24 + 1.07 * wind);
-      training.drum.rotation.z = 1.28 * time;
+      training.drum.rotation.z = 2.2 - 1.28 * time;
       camera.updateMatrixWorld();
       frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       for (const { node, box } of chunks) node.visible = frustum.intersectsBox(box);

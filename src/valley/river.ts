@@ -8,7 +8,7 @@ import {
 } from 'three';
 
 import { atmosphere, finish, type Weather } from './atmosphere';
-import { across, riverWidth, riverY, riverZ, smooth } from './relief';
+import { across, lips, riverWidth, riverY, riverZ, smooth } from './water';
 
 // Rocks nearest the channel force water around them. The same center
 // and width set the whitewater wake and displacement of the current.
@@ -111,6 +111,13 @@ export function river(weather: Weather, low: boolean, flow: Texture, stone: Shad
           turbulence = Math.max(turbulence, curl);
           eddy += Math.sign(offset) * curl * Math.cos(dx * 0.49);
         }
+      }
+      for (const [xx, , zz, radius, distance] of lips) {
+        const dx = (x - xx - 1) / (radius + 1.9);
+        const dz = (z - zz - distance) / (radius + 0.65);
+        const foam = smooth(1.46, 0.35, dx * dx + dz * dz);
+        turbulence = Math.max(turbulence, foam);
+        eddy += dz * foam;
       }
       points.push(x, riverY, z);
       samples.push((z - center) * 0.071, shallow, turbulence, Math.max(-1, Math.min(1, eddy)));

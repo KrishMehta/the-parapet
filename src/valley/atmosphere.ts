@@ -31,7 +31,7 @@ export type Weather = {
 export const atmosphere = /* glsl */ `
   uniform float weatherTime, drift, wind;
   const vec3 sun = normalize(vec3(.55,.26,-.81));
-  const vec3 beam = vec3(.92,.89,.76);
+  const vec3 beam = vec3(1.,.793,.555);
   const vec3 silver = vec3(.174,.234,.288);
   const float tau = 6.2831853;
   vec3 airLight(vec3 dir) {
@@ -106,11 +106,11 @@ export function sky(weather: Weather, clouds: Texture, flow: Texture) {
         vec3 clear = mix(vec3(.11,.20,.29),vec3(.44,.53,.60),horizon);
         clear += beam*(.22*pow(facing,12.)+.46*shaft);
         vec3 lit = vec3(.115,.181,.263)*volume.g
-          + vec3(.42,.48,.51)*volume.r*(.5+1.15*pow(facing,15.));
+          + vec3(.49,.479,.454)*volume.r*(.51+1.31*pow(facing,15.));
         lit *= .87+.22*n.g+.11*scud.b;
         vec3 light = mix(clear,clear*(1.-volume.b)+lit,smoothstep(.0,.20,elevation));
         light = mix(light,vec3(.065,.105,.154)*(.47+n.r+scud.b),swell*.2);
-        light += (.29+.36*shaft)*beam*shaft*(1.-.68*volume.b);
+        light += (.39+.49*shaft)*beam*shaft*(1.-.64*volume.b);
         gl_FragColor=vec4(light,1.);
         ${finish}
       }
@@ -129,22 +129,25 @@ const columns = 257,
   rows = 129,
   sectors = 6;
 
-function sector(field: Int16Array, index: number, step: number) {
+// Draw sectors in halves so oblique and downward views can skip unseen peaks.
+function sector(field: Int16Array, index: number, step: number, half: number) {
   const xyz: number[] = [];
   const uv: number[] = [];
   const triangles: number[] = [];
-  const stride = (columns - 1) / step + 1;
+  const span = (columns - 1) / 2;
+  const start = span * half;
+  const stride = span / step + 1;
   for (let r = 0; r < rows; r += step) {
     const v = r / (rows - 1);
     const radius = 970 + v * 2130;
-    for (let c = 0; c < columns; c += step) {
+    for (let c = start; c <= start + span; c += step) {
       const u = c / (columns - 1);
       const angle = Math.PI * ((u + index) / 3 - 1 / 9);
       const h = field[(index * rows + r) * columns + c] / 16;
       xyz.push(Math.sin(angle) * radius, h, -Math.cos(angle) * radius);
       uv.push(u, 1 - v);
       const i = xyz.length / 3 - 1;
-      if (r && c) {
+      if (r && c > start) {
         triangles.push(i - stride - 1, i - stride, i - 1, i - 1, i - stride, i);
       }
     }
@@ -165,7 +168,7 @@ export async function alpineRange(weather: Weather, low: boolean, stone: Promise
   ] as const);
   const field = new Int16Array(relief);
   if (field.length !== rows * columns * sectors) throw new Error('Invalid alpine relief');
-  return textures.map((map: Texture, index: number) => {
+  return textures.flatMap((map: Texture, index: number) => {
     map.anisotropy = 2;
     const material = new ShaderMaterial({
       uniforms: { ...weather, radiance: { value: map }, stone: { value: cliff } },
@@ -180,7 +183,8 @@ export async function alpineRange(weather: Weather, low: boolean, stone: Promise
           // Remove the dry afternoon colour cast from the old lighting bake.
           vec3 texel = texture2D(radiance,vUv).rgb;
           float baked = dot(texel*texel,vec3(.27,.53,.20));
-          vec3 world = vec3(.83,1.13,1.40)*baked;
+          vec3 world = vec3(.87,1.12,1.40)*baked;
+          world += vec3(.32,.15,.052)*max(0.,texel.r-texel.b);
           vec2 p = vec2(vUv.x*10.+vWorld.y*.0007,vWorld.y*.0052+dot(vWorld.xz,vec2(.0035,-.0012)));
           vec3 detail = texture2D(stone,p).rgb;
           float snow = smoothstep(.28,.71,texel.b);
@@ -191,9 +195,11 @@ export async function alpineRange(weather: Weather, low: boolean, stone: Promise
         }
       `
     });
-    const mesh = new Mesh(sector(field, index, low ? 2 : 1), material);
-    mesh.name = 'High alpine ridgeline ' + index;
-    mesh.renderOrder = 200;
-    return mesh;
+    return [0, 1].map(half => {
+      const mesh = new Mesh(sector(field, index, low ? 2 : 1, half), material);
+      mesh.name = 'High alpine ridgeline ' + index + '.' + half;
+      mesh.renderOrder = 200;
+      return mesh;
+    });
   });
 }

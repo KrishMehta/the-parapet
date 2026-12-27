@@ -113,7 +113,20 @@ function flight(batch: Batch) {
     const side = i % 2 ? -1 : 1;
     const x = i % 2 ? 0 : width;
     const z = -spacing * (i + 0.5);
-    batch.rod('stone', [x, bottom - 11, z - 5.4], [x, bottom - 3, z], 3.7, 12, slate, 1.33);
+    // Corbel the landings out from the escarpment. The plinth rises
+    // vertically to meet the stair, with the load carried back into rock.
+    batch.rod('stone', [x, bottom - 10, z], [x, bottom - 3, z], 2.35, 14, slate, 2.09);
+    batch.rod('stone', [x, bottom - 10.46, z], [x, bottom - 9.88, z], 2.62, 14, stone);
+    batch.rod('granite', [x, bottom - 14, z - 1.7], [x, bottom - 9.92, z], 1.76, 14, slate, 1.32);
+    batch.box('granite', [x, bottom - 6.4, z - 6], [5.7, 7.4, 11.3], 0, slate);
+    for (const u of [x - 1.75, x + 1.75]) {
+      batch.beam('stone', [u, bottom - 10.82, z], [u, bottom - 15, z - 9.4], 1.44, 2.71, 0, 0x505961);
+    }
+    for (let n = 0; n < 7; n++) {
+      const a = (n - 3) * 0.51;
+      batch.beam('stone', [x + 2.5 * Math.sin(a), bottom - 9.8, z + 2.5 * Math.cos(a)],
+        [x + 4.89 * Math.sin(a), bottom - 3, z + 4.89 * Math.cos(a)], 0.43, 0.54, 0, 0x707780);
+    }
     batch.rod('granite', [x, bottom - 3.02, z], [x, bottom + 0.4, z], 4.59, 18, 0x4a5559);
     batch.rod('stone', [x, bottom - 0.95, z], [x, bottom - 0.67, z], 4.94, 18, 0x69757e);
     batch.rod('granite', [x, bottom - 3.26, z], [x, bottom - 2.57, z], 5.14, 12, stone);
@@ -151,7 +164,18 @@ function flight(batch: Batch) {
   }
   pier(29.2, 2.8, 0, 4.5);
   const wheel = new Batch();
-  for (const z of [2, -2]) {
+  const opening = 0.745;
+  const arc = 2 * (Math.PI - opening);
+  for (let j = 0; j < 32; j++) {
+    const a = opening + ((j + 0.5) * arc) / 32;
+    wheel.box('timber', [-3.2 * Math.cos(a), 3.2 * Math.sin(a), 0], [0.19, 3.2 * arc / 32 - 0.019, 3.6],
+      0, j % 2 ? wood : 0x72533c, [0, 0, -a]);
+  }
+  for (const z of [1.86, -1.86]) {
+    for (const side of [-1, 1]) {
+      batch.beam('timber', [34.55 + side * 3.67, -1.59, z * 1.32], [34.55, 5.28, z * 1.32], 0.41, 0.44, 0, wood);
+      batch.beam('timber', [34.55 + side * 3.67, -1.59, z * 1.32], [34.55 + side * 3.67, -1.59, -9.61], 0.51, 0.61, 0, dark);
+    }
     wheel.hoop('timber', [0, 0, z], 3.2, 0.31, [0, 0, 0], 28, 5, wood);
     wheel.hoop('brass', [0, 0, z * 1.14], 3.2, 0.086, [0, 0, 0], 28, 4, gold);
     for (let k = 0; k < 10; k++) {
@@ -276,7 +300,8 @@ export function course(weather: Weather, cliff: Texture) {
       uniform sampler2D cliff;
       void main() {
         vec3 block = texture2D(cliff,vWorld.xy*.076+vWorld.z*.039).rgb;
-        vec3 base = vLight*(.11+1.78*block.r);
+        float grain = clamp(1.+3.8*(block.r-.5)+2.1*(block.b-.5),.44,1.52);
+        vec3 base = vLight*grain;
         gl_FragColor = vec4(aerialPerspective(base,vWorld),1.);
         ${finish}
       }
