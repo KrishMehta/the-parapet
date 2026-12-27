@@ -45,6 +45,14 @@ The crossing is 70 m long, 0.46 m wide and 61 m above the water at the north end
 
 The opening and arrival use original staging and captions. Violet’s recollections follow her steps. Sound includes spatial wind, rain, thunder, footsteps, breathing and leather. Muted play keeps the wind direction, balance, grip, effort and pursuit cues on screen.
 
+## Rendering
+
+The renderer selects a quality profile on startup. On desktop, [src/optics.ts](src/optics.ts) combines soft highlights, contact shading and light shafts in linear color. [src/reflection.ts](src/reflection.ts) reflects the scene across the slope of the stone and clips geometry below it. The reflection fades at steep angles and near the lip. Simplified shadow meshes keep the rider’s full silhouette when the camera is at eye level.
+
+Touch devices use the sky probe for wet surfaces and skip the mirror, shadow map and screen-space contact shading. WebGL 2 devices without floating-point color targets use an 8-bit buffer. A shader smooths edges when hardware multisampling is unavailable. Sustained slow frames lower the drawing resolution independently of the menus, controls and simulation.
+
+Reduced motion also suppresses lightning flashes and foot splashes and halves the amount of rain. The banners, wind arrow and brace prompt still signal gusts.
+
 ## Build and Test
 
 ```bash
