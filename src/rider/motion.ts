@@ -116,7 +116,9 @@ export function exchangeBoot(progress: number) {
   const t = 0.5 * (ease(0.24, 0.477, progress) + ease(0.54, 0.77, progress));
   const arch = Math.sin(Math.PI * t);
   const offset = ease(0.65, 0.94, t);
-  return vec(mix(-0.09, 0.09, offset) - 0.068 * arch, 0.087 + 0.126 * arch, mix(-0.131, -0.919, t));
+  const draw = ease(0.24, 0.313, progress) * (1 - ease(0.315, 0.436, progress));
+  const fit = ease(0.58, 0.686, progress) * (1 - ease(0.696, 0.77, progress));
+  return vec(mix(-0.09, 0.09, offset) - 0.068 * arch, 0.087 + 0.126 * arch, mix(-0.131, -0.919, t) - 0.128 * (draw - fit));
 }
 
 // At the beginning and end the tall gaiter still follows the lower leg.
@@ -231,10 +233,11 @@ export class Motion {
     const air = clamp((u - duty) / (1 - duty));
     const lift = sin(Math.PI * air) * walk;
     const x = side * mix(0.09, 0.067, max(c.spread, walk));
-    const z = side * (0.054 + (side < 0 ? 0.077 : 0.028) * exchange) * (1 - walk)
+    const tuck = side < 0 && exchange ? ease(0.24, 0.34, c.progress) * (1 - ease(0.66, 0.77, c.progress)) : 0;
+    const z = 0.123 * tuck + side * (0.054 + (side < 0 ? 0.077 : 0.028) * exchange) * (1 - walk)
       + length * (push - 0.477 - ease(0, 1, air) + 0.096 * sin(air * tau));
     const pitch = lift * (0.16 * (2 * air - 1) - 0.57 * run * (1 - air));
-    const h = bootHeight + lift * (0.093 + 0.21 * run) - z * Math.tan(slope);
+    const h = bootHeight + 0.006 * tuck + lift * (0.093 + 0.21 * run) - z * Math.tan(slope);
     return { ankle: vec(x, h, z), pitch: slope + pitch, yaw: -side * 0.048 * (1 - walk), pole };
   }
 
@@ -332,8 +335,9 @@ export class Motion {
     let blend = 0;
     let thumb: Vector3 | undefined;
     if (spread) {
-      const tilt = -0.255 - 0.12 * side * lean + 0.04 * sin(phase + side) + 0.023 * sin(4.2 * t + side);
-      const aim = vec(side * (0.306 + 0.017 * oscillation - 0.112 * crouch), tilt - 0.124 * crouch,
+      const tilt = -0.289 - 0.12 * side * lean + 0.04 * sin(phase + side) + 0.023 * sin(4.2 * t + side);
+      const span = b.UpperR.bind.x > 0.138 ? 0.275 : 0.289;
+      const aim = vec(side * (span + 0.017 * oscillation - 0.09 * crouch), tilt - 0.094 * crouch,
         -0.323 + 0.025 * side * cos(phase) + 0.09 * crouch);
       wrist.lerp(origin.clone().add(aim), spread);
       pole.lerp(vec(side * 0.63, -0.45, 0.57), spread);
@@ -367,10 +371,19 @@ export class Motion {
         ? offer.lerp(rest, release).lerp(receive, guide)
         : rest.clone().lerp(receive, take);
       const hold = side < 0 ? 1 - release + guide : take;
-      const turn = side < 0 ? 1.42 * (1 - ease(0.305, 0.417, p) + ease(0.606, 0.729, p)) : 0;
+      // Reach around the kneepad as the ankle withdraws. Pass the rim
+      // under the curling fingers before lifting it toward the other hand.
+      const knee = 1 - ease(0.247, 0.332, p) + ease(0.684, 0.771, p);
+      const turn = side < 0 ? 1.42 * (1 - ease(0.305, 0.417, p) + ease(0.606, 0.729, p)) + 0.59 * knee : 0;
       place.x += side * (0.022 + 0.131 * sin(turn)) * hold;
       place.y += (0.028 + 0.046 * sin(turn * 2)) * hold + 0.054 * sin(guide * Math.PI);
       place.z += 0.15 * cos(turn) * hold;
+      if (side < 0) {
+        const sweep = sin(exchange * Math.PI);
+        place.x += 0.15 * knee + 0.039 * sweep;
+        place.y += 0.049 * knee + 0.28 * sweep;
+        place.z -= 0.102 * knee + 0.199 * sweep;
+      }
       wrist.lerp(place, exchange);
       pole.lerp(vec(side * 0.65, 0.42, 0.15), exchange);
       q = gripFrame(side, vec(-side * (0.051 + sin(turn)), -0.043, -cos(turn)), vec(0, -1, 0));

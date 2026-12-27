@@ -125,15 +125,31 @@ export function trainingKit(material: MeshStandardMaterial, firstPerson = { valu
   material.onBeforeCompile = shader => {
     shader.uniforms.firstPerson = firstPerson;
     shader.uniforms.rainfall = rain;
-    // Recede the near fabric below a single lens. Both hands and the
-    // complete footprint stay in the same world position in either view.
+    // Project near cloth away from the lens as the rider looks around.
+    // Taper along each sleeve and shin in bind space so the fingers and
+    // entire footprint keep their world position in either view.
     shader.vertexShader = 'uniform float firstPerson;\nvarying vec3 woven;\n' + shader.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n woven = position;')
       .replace('#include <project_vertex>', ShaderChunk.project_vertex.replace(
         'gl_Position =', `
         #ifdef USE_SKINNING
-          float nearBody = smoothstep(.17, .91, position.y) * (1. - smoothstep(.245, .387, abs(position.x)));
-          mvPosition.y -= .88 * nearBody * firstPerson;
+          if (firstPerson > .5) {
+            float lateral = modelViewMatrix[2].x;
+            float forward = modelViewMatrix[0].x;
+            float aspect = projectionMatrix[1][1] / projectionMatrix[0][0];
+            float sleeve = max(step(.271, abs(position.x)), step(1.04, position.y));
+            float arm = (abs(position.x) - .18) * .411 + (1.424 - position.y) * .911;
+            float leg = .33 * smoothstep(.15, .463, position.y) + .67 * smoothstep(.435, .907, position.y);
+            float fabric = mix(leg, 1. - smoothstep(.086, .499, arm), sleeve);
+            vec2 knee = vec2(.79 * aspect * lateral, -.82 * abs(forward) - .12);
+            float down = smoothstep(.14, .91, modelViewMatrix[1].z);
+            float rear = min(0., forward);
+            vec2 elbow = vec2(.59 * aspect * lateral, -.67 * forward + 1.49 * rear * (1. - down));
+            elbow.x -= .57 * aspect * sign(position.x) * rear * abs(lateral);
+            vec2 extend = normalize(elbow + vec2(.0001));
+            elbow += extend * max(0., .85 - length(elbow)) * smoothstep(.07, .55, -rear);
+            mvPosition.xy += fabric * mix(knee, elbow, sleeve);
+          }
         #endif
         gl_Position =`
       ));
