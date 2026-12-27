@@ -1,34 +1,9 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
 
-import { serve } from './serve.mjs';
-
-const state = (page, name) => page.locator('body[data-panel=none][data-state=' + name + ']').waitFor();
-const distance = page => page.locator('#distance').evaluate(e => parseInt(e.textContent, 10));
-const advance = (page, metres) =>
-  page.waitForFunction(m => parseInt(document.querySelector('#distance').textContent, 10) >= m, metres);
+import { advance, checkBrowser, distance, landscape, multitouch, state } from './browser.mjs';
 
 async function touch(page, url) {
-  const session = await page.context().newCDPSession(page);
-  const fingers = new Map();
-  let id = 0;
-  const send = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
-  const press = async selector => {
-    const box = await page.locator(selector).boundingBox();
-    assert.ok(box, selector + ' should be visible');
-    fingers.set(selector, { id: ++id, x: box.x + box.width / 2, y: box.y + box.height / 2 });
-    await send('touchStart', [...fingers.values()]);
-  };
-  const release = async selector => {
-    // An empty touchEnd lifts every contact, including the joystick.
-    await send('touchEnd', fingers.size === 1 ? [] : [fingers.get(selector)]);
-    fingers.delete(selector);
-  };
-  const tap = async selector => {
-    await press(selector);
-    await release(selector);
-  };
-
+  const { press, release, tap, walk } = await multitouch(page);
   const switchView = async expected => {
     await tap('#t-view');
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('parapet.v1')).view), expected);
@@ -44,9 +19,7 @@ async function touch(page, url) {
   await state(page, 'ready');
   assert.match(await page.locator('#prompt').innerText(), /Camera/i);
 
-  await press('#stick');
-  fingers.get('#stick').y -= 60;
-  await send('touchMove', [...fingers.values()]);
+  await walk();
   await advance(page, 1);
   await switchView('third');
   await tap('#t-grab');
@@ -174,27 +147,78 @@ async function gamepad(page, url) {
   console.log('Passed standard gamepad controls, pause, resume and disconnect.');
 }
 
-const { server, url } = await serve();
-let browser;
-try {
-  browser = await chromium.launch({ channel: 'chrome' });
-  const errors = [];
-  for (const test of [touch, gamepad]) {
-    const page = await browser.newPage(
-      test === touch
-        ? { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
-        : { viewport: { width: 1120, height: 700 } }
-    );
-    page.setDefaultTimeout(15000);
-    page.on('pageerror', error => errors.push(error.message));
-    page.on('response', res => {
-      if (res.status() >= 400) errors.push(res.status() + ' ' + res.url());
-    });
-    await test(page, url);
-    await page.close();
-    assert.deepEqual(errors, []);
-  }
-} finally {
-  await browser?.close();
-  server.close();
+async function keyboard(page, url) {
+  const button = id => page.locator('[data-act=' + id + ']');
+  const open = id => button(id).click();
+  const keys = page.keyboard;
+  const view = () => page.evaluate(() => JSON.parse(localStorage.getItem('parapet.v1')).view);
+  await page.goto(url);
+  await open('settings');
+  await open('bob');
+  await open('reduced');
+  assert.ok(await button('bob').isDisabled());
+  await open('reduced');
+  assert.equal(await button('bob').locator('b').innerText(), 'On');
+  await open('sound');
+  await open('back');
+  await open('story');
+  await state(page, 'story');
+  await page.locator('#heard').waitFor();
+  await keys.press('v');
+  assert.equal(await view(), 'third');
+  await keys.press('Space');
+  await state(page, 'ready');
+  assert.match(await page.locator('#prompt').innerText(), /V\s+Switch view/i);
+  await keys.down('w');
+  await advance(page, 1);
+  await keys.press('v');
+  await advance(page, 2);
+  await keys.down('q');
+  await page.locator('#hud.unsteady #signal:not([hidden])').waitFor();
+  await keys.down('e');
+  await keys.press('v');
+  await keys.up('q');
+  await state(page, 'hang');
+  await keys.up('w');
+  await keys.up('e');
+  await keys.press('v');
+  assert.equal(await view(), 'first');
+  await keys.press('Escape');
+  await button('resume').waitFor();
+  const grip = () => page.locator('#hud').evaluate(e => e.style.getPropertyValue('--grip'));
+  const paused = await grip();
+  await page.waitForTimeout(450);
+  assert.equal(await grip(), paused);
+  await keys.press('Escape');
+  await state(page, 'hang');
+  await keys.down('Space');
+  await state(page, 'pull');
+  await keys.press('v');
+  await state(page, 'walk');
+  await keys.up('Space');
+  await keys.press('Escape');
+  await button('resume').waitFor();
+  await keys.press('r');
+  await state(page, 'ready');
+  assert.equal(await view(), 'third');
+
+  // A bare forward press must fail without a catch, a shove or another input.
+  await keys.down('w');
+  await state(page, 'fall');
+  await keys.up('w');
+  assert.equal(await view(), 'third');
+  await page.locator('.result h2').filter({ hasText: 'Fallen' }).waitFor();
+  await keys.press('r');
+  await state(page, 'ready');
+  assert.equal(await distance(page), 0);
+  await page.reload();
+  await open('settings');
+  assert.equal(await button('view').locator('b').innerText(), 'Third person');
+  console.log('Passed keyboard switches, muted cues, reduced motion, grip pause, pull, fall, retry and reload.');
 }
+
+await checkBrowser([
+  [keyboard, { viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference' }],
+  [touch, landscape],
+  [gamepad, { viewport: { width: 1120, height: 700 } }]
+]);
