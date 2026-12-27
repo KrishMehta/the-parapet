@@ -4,6 +4,7 @@ export default defineConfig(({ command }) => ({
   base: command === 'build' ? '/assets/the-parapet/' : '/',
   build: {
     target: 'es2022',
+    modulePreload: false,
     assetsDir: 'build',
     assetsInlineLimit: 0,
     sourcemap: false,
