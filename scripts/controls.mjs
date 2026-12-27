@@ -2,6 +2,17 @@ import assert from 'node:assert/strict';
 
 import { advance, checkBrowser, distance, landscape, multitouch, state } from './browser.mjs';
 
+async function checkRiderMaps(page) {
+  const maps = await page.evaluate(() =>
+    performance
+      .getEntriesByType('resource')
+      .map(entry => entry.name)
+      .filter(url => url.includes('/rider/') && url.endsWith('.webp'))
+  );
+  assert.ok(maps.length > 0);
+  assert.equal(new Set(maps).size, maps.length, 'Load each shared rider map once');
+}
+
 async function touch(page, url) {
   const { press, release, tap, walk } = await multitouch(page);
   const switchView = async expected => {
@@ -15,6 +26,7 @@ async function touch(page, url) {
   await page.locator('[data-act=back]').tap();
   await page.locator('[data-act=story]').tap();
   await state(page, 'story');
+  await checkRiderMaps(page);
   await page.locator('#skip').tap();
   await state(page, 'ready');
   assert.match(await page.locator('#prompt').innerText(), /Camera/i);
@@ -163,6 +175,7 @@ async function keyboard(page, url) {
   await open('back');
   await open('story');
   await state(page, 'story');
+  await checkRiderMaps(page);
   await page.locator('#heard').waitFor();
   await keys.press('v');
   assert.equal(await view(), 'third');

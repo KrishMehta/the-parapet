@@ -83,6 +83,9 @@ async function start() {
   T.DefaultLoadingManager.onProgress = (_, done, total) => {
     progress.value = Math.max(progress.value, (done / total) * 0.86);
   };
+  // The cast shares several maps across separate glTF files. Coalesce
+  // concurrent requests before the browser decodes each of those images.
+  T.Cache.enabled = true;
   let heroId = prefs.rider;
   const [valley, course, initial] = await Promise.all([
     createValley(scene, low),

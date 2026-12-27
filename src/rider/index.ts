@@ -61,8 +61,8 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 function asset(name: string): Promise<THREE.Group> {
   let promise = library.get(name);
   if (!promise) {
-    const path = import.meta.env.BASE_URL + 'rider/';
-    promise = loader.loadAsync(path + name + '.glb')
+    const url = import.meta.env.BASE_URL + 'rider/' + name + '.glb';
+    promise = loader.loadAsync(url)
       .then(({ scene }) => {
         const costume = name.startsWith('uniform-');
         scene.traverse(node => {
@@ -109,6 +109,10 @@ function asset(name: string): Promise<THREE.Group> {
       .catch(error => {
         library.delete(name);
         throw error;
+      })
+      .finally(() => {
+        // The parsed scene stays in the library. Release the encoded GLB.
+        THREE.Cache.remove('file:' + url);
       });
     library.set(name, promise);
   }
