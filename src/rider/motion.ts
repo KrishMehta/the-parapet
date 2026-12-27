@@ -195,7 +195,7 @@ export class Motion {
     return {
       t: this.time, state, speed, phase: this.phase, cadence, spread: this.spread * (1 - Number(reaching) * hook), breathe,
       exchange, crouch, lean, wind, stress, progress, hanging, reaching, hook, pull, support, edge, fall,
-      walk, run, slope, vy: pose.vertical ?? 0
+      walk, run, slope, gaze: pose.gaze, vy: pose.vertical ?? 0
     };
   }
 
@@ -302,12 +302,16 @@ export class Motion {
     pelvis.local(-run * 0.032, yaw, -0.035 * walk * sin(phase) - lean * 0.062);
     const effort = c.hook * (0.002 + c.stress * 0.012) * sin(t * 24.3);
     b.Spine.local(-pitch * 0.46 + breathe + effort, -yaw * 0.91, -0.125 * lean + (c.fall ? 0.055 * sin(4.7 * t) * (1 - c.hook) : 0));
-    b.Chest.local(-pitch * 0.68 + breathe * 1.61 + effort,
-      -yaw * 1.48 + 0.01 * cos(t * 1.22), -0.13 * lean + 0.022 * c.spread * sin(t * 3.4));
+    // The eyes lead, then the neck, then a smaller rotation of the chest.
+    // Keep the pelvis, planted feet and both hand contacts in their spaces.
+    const observe = c.gaze?.yaw ?? 0;
+    const nod = c.gaze?.pitch ?? 0;
+    b.Chest.local(-pitch * 0.68 + breathe * 1.61 + effort + nod * .12,
+      .22 * observe - yaw * 1.48 + 0.01 * cos(t * 1.22), -0.13 * lean + 0.022 * c.spread * sin(t * 3.4));
     const look = mix(c.fall ? -0.26 : -0.334 * exchange, 0.225 * (1 - ease(0.25, 0.86, c.pull)), c.hook);
-    b.Neck.local(pitch * 0.39 + 0.012 * cos(t) + look * 0.4, 0.022 * sin(t * 0.82), 0.07 * lean);
-    b.Head.local(pitch * 0.36 + 0.018 * sin(t * 0.85) + look * 0.6,
-      yaw * 0.62 + 0.046 * sin(t * 0.74), 0.066 * lean + 0.011 * sin(0.59 * t));
+    b.Neck.local(pitch * 0.39 + 0.012 * cos(t) + look * 0.4 + nod * .32, .34 * observe + 0.022 * sin(t * 0.82), 0.07 * lean);
+    b.Head.local(pitch * 0.36 + 0.018 * sin(t * 0.85) + look * 0.6 + nod * .56,
+      .44 * observe + yaw * 0.62 + 0.046 * sin(t * 0.74), 0.066 * lean + 0.011 * sin(0.59 * t));
     this.eye.set(0, 0.017, -0.104).applyQuaternion(b.Head.rotation).add(b.Head.position).applyMatrix4(this.group.matrixWorld);
   }
 
@@ -485,10 +489,10 @@ export class Motion {
       const ids = mesh.morphTargetDictionary!;
       const weight = mesh.morphTargetInfluences!;
       if (ids.Blink != null) weight[ids.Blink] = mix(squint, 1, blink);
-      if (ids.Glance != null) weight[ids.Glance] = 0.16 * sin(t * 1.13 + 0.7) - 0.23 * c.lean;
-      if (ids.Look != null) weight[ids.Look] = mix(0.16 * sin(t * 0.65) - 0.38 * walk, 0.46, c.hook) - .153 * greeting;
+      if (ids.Glance != null) weight[ids.Glance] = 0.16 * sin(t * 1.13 + 0.7) - 0.23 * c.lean - .24 * (c.gaze?.yaw ?? 0);
+      if (ids.Look != null) weight[ids.Look] = mix(0.16 * sin(t * 0.65) - 0.38 * walk, 0.46, c.hook) - .153 * greeting + .46 * (c.gaze?.pitch ?? 0);
       if (ids.Breathe != null) weight[ids.Breathe] = (0.18 + 0.41 * c.stress + 0.32 * run) * (0.62 + 0.38 * cos(this.breath));
-      if (ids.Smile != null) weight[ids.Smile] = .78 * greeting;
+      if (ids.Smile != null) weight[ids.Smile] = .78 * greeting + (c.gaze?.smile ?? 0);
     }
   }
 

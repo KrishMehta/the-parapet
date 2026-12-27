@@ -5,7 +5,9 @@ import { pullPose, type Rider, type RiderPose } from './rider';
 
 export type View = 'first' | 'third';
 export type Look = { yaw: number; pitch: number; back: boolean };
-export const straight = (): Look => ({ yaw: 0, pitch: -0.21, back: false });
+export const REST_PITCH = -0.147;
+export const CHASE_FOV = 61.5;
+export const straight = (): Look => ({ yaw: 0, pitch: REST_PITCH, back: false });
 
 // Release the load from the arms without snapping from the held pose to free fall.
 const RELEASE = 0.24;
@@ -65,13 +67,13 @@ const arm = new T.Vector3();
 const turret = [
   [1.72, 1.86, 0.59, 1.24],
   [1.74, 1.34, 0.31, 1.77],
-  [-1.27, 1.08, 0.31, 1.8],
+  [-1.57, 1.237, 0.31, 1.8],
   [-2.19, 2.4, 0.32, 1.76],
   [2.57, 3.19, 0.32, 1.78]
 ];
 const courtyard: number[][] = [];
 for (const side of [-1, 1]) {
-  turret.push([1.35 * side, 0.42, 0.46, 2.06], [2.13 * side, 0.9, 0.21, 4.6], [2.59 * side, 0.98, 0.43, 1.46]);
+  turret.push([1.35 * side, 0.42, 0.46, 2.06], [2.754 * side, 1.078, 0.21, 4.6], [2.59 * side, 0.98, 0.43, 1.46]);
   courtyard.push([1.68 * side, -70.32, 0.38, 2.56], [2.9 * side, -70.22, 0.27, 7.1]);
 }
 
@@ -124,11 +126,11 @@ function chase(
   const opposite = smooth((0.01 - sim.side * across) / 0.78);
   const above = grip * opposite;
   aim.copy(root);
-  aim.y += mix(1.02 - 0.19 * sim.crouch, 0.99, grip);
+  aim.y += mix(1.108 - 0.19 * sim.crouch, 0.99, grip);
   aim.y = mix(aim.y, Math.max(aim.y, height(sim.distance) + 0.13), above);
   aim.x += forward * offset;
   aim.z -= across * offset;
-  const elevation = clamp(pitch - mix(0.219, 0.121, grip), -1.568, 0.17);
+  const elevation = clamp(pitch - mix(0.147, 0.184, grip), -1.568, 0.17);
   let tilt = Math.min(elevation, 0.17 - above * 1.19);
   if (!falling && endDistance < 4) {
     const near = smooth((4 - endDistance) / 1.7);
@@ -209,7 +211,7 @@ export function follow(
       if (bob && !reduced) camera.position.y += (1 - blend) * 0.018 * Math.sin(sim.feet.phase * 2) * clamp(pace);
     }
   } else {
-    camera.fov = 59;
+    camera.fov = CHASE_FOV;
     chase(camera, root, sim, pitch, yaw, grip, drop);
   }
   camera.updateProjectionMatrix();

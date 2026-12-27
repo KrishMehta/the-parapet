@@ -24,6 +24,8 @@ export interface RiderPose {
   /** Radians, left heel contact at 0, right heel at pi. */
   phase?: number;
   slope?: number;
+  /** Where an onlooker directs their attention, in local radians. */
+  gaze?: { yaw: number; pitch: number; smile?: number };
   /** Lip targets and sole centres beneath the ankles, including swing height. */
   leftHand?: Contact;
   rightHand?: Contact;

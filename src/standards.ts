@@ -7,7 +7,7 @@ import type { Batch } from './stone';
 // Coordinates describe the top seam. The hem and fork move with the wind,
 // leaving the top edge sewn to the same crossbar at every wind strength.
 const standards = [-1, 1].flatMap(side => [
-  [side * 2.13, 4.22, 0.965, 0.69, 2.05, 1],
+  [side * 2.754, 4.22, 1.143, 0.69, 2.05, 1],
   [side * 2.9, RISE + 6.56, -70.12, 1.23, 3.58, 1],
   [side * 6.82, RISE + 1.43, -69.23, 2.45, 10.5, 0.058],
   [side * 6.8, RISE + 8.66, -70.31, 1.08, 4.12, 0.069]

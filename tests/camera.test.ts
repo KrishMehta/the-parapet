@@ -127,3 +127,32 @@ test('the landing orbit clears the arch, lamps, standards, ledger and battlement
     }
   }
 });
+
+test('the default chase view keeps the rider and both sides of the next stone in frame', () => {
+  const hero = subject(),
+    sim = new Crossing('practice');
+  sim.state = 'walk';
+  for (const aspect of [4 / 3, 16 / 9, 844 / 390]) {
+    const camera = new PerspectiveCamera(72, aspect, 0.021, 5200);
+    for (const distance of [START, 0.5, 7, 35, 67, 69.67])
+      for (const x of [-0.16, 0.16])
+        for (const crouch of [0, 1]) {
+          sim.distance = distance;
+          sim.x = x;
+          sim.crouch = crouch;
+          poseRider(hero, sim, 0);
+          follow(camera, hero, sim, 'third', straight(), false);
+          camera.updateMatrixWorld();
+          const check = (across: number, d: number, h = 0) => {
+            const p = new Vector3(across, height(d) + h, -d).project(camera);
+            assert.ok(Math.abs(p.x) < 0.94 && Math.abs(p.y) < 0.93 && p.z < 1, [x, d, h, p.x, p.y].join(' '));
+          };
+          for (const side of [-1, 1]) {
+            check(x + side * 0.073, distance - 0.12);
+            check(x + side * 0.87, distance, 1.31 - 0.39 * crouch);
+            check(side * HALF_WIDTH, distance + 1.4);
+          }
+          check(x, distance, 1.82 - 0.42 * crouch);
+        }
+  }
+});

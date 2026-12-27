@@ -3,7 +3,7 @@ import * as T from 'three';
 import { clamp, smooth, height, hand, GRADE, JACK_START, LENGTH, RISE, START, mix, type Crossing } from './crossing';
 import { reflectRider } from './reflection';
 import { createRider, pullPose, type Rider, type RiderPose } from './rider';
-import { LANDING_OFFSET, type View, type Look } from './camera';
+import { LANDING_OFFSET, REST_PITCH, CHASE_FOV, type View, type Look } from './camera';
 import type { SoundEvent } from './audio';
 
 export const INTRO = 15.8;
@@ -122,11 +122,30 @@ export async function company(scene: T.Scene, low: boolean) {
   };
   hide();
 
-  const waiting = (dt: number) => {
-    actor(xaden, dt, -1.27, -1.08, -2.24, { state: 'idle' });
-    actor(scribe, dt, 1.74, -1.34, 2.81, { state: 'idle', leftHand: { x: 1.91, y: 1.08, z: 1.76 } });
-    actor(first, dt, -2.19, -2.4, -0.73, { untraded: true });
-    actor(second, dt, 2.57, -3.19, 0.67, { untraded: true });
+  const waiting = (dt: number, t = INTRO) => {
+    const approach = ease(t, 0.17, 2.15);
+    const call = ease(t, 6.81, 8.07);
+    const incident = ease(t, 10.53, 11.21);
+    const follow = incident * (1 - ease(t, 13.11, 14.97));
+    const scan = 0.39 * (1 - approach) + 0.28 * (1 - call);
+    actor(xaden, dt, -1.57, -1.237, -2.18, {
+      state: 'idle',
+      gaze: { yaw: -0.042 - 0.65 * scan + 1.04 * incident, pitch: -0.08 - 0.22 * (1 - approach) - 0.35 * follow }
+    });
+    const write = 1 - ease(t, 6.66, 7.24) * (1 - ease(t, 8.04, 8.59));
+    actor(scribe, dt, 1.74, -1.34, 2.81, {
+      state: 'idle',
+      leftHand: { x: 1.91, y: 1.08, z: 1.76 },
+      gaze: { yaw: 0.62 - 0.69 * write + 0.81 * follow, pitch: -0.052 - 0.69 * write + 0.35 * follow }
+    });
+    actor(first, dt, -2.19, -2.4, -0.73, {
+      untraded: true,
+      gaze: { yaw: -0.54 * (1 - call) + 0.38 * incident, pitch: -0.08 - 0.28 * follow }
+    });
+    actor(second, dt, 2.57, -3.19, 0.67, {
+      untraded: true,
+      gaze: { yaw: 0.56 * (1 - call) - 0.39 * incident, pitch: -0.11 - 0.26 * follow }
+    });
   };
 
   function crossingAhead(dt: number, d: number, speed: number, wind: number, end: number) {
@@ -150,7 +169,7 @@ export async function company(scene: T.Scene, low: boolean) {
     cast,
     intro(hero: Rider, camera: T.PerspectiveCamera, view: View, t: number, dt: number, still: boolean, look: Look) {
       hide();
-      waiting(dt);
+      waiting(dt, t);
       const trade = clamp((t - 2.2) / 4.4);
       const toFloor = ease(t, 0, 2.17);
       const approach = ease(t, 6.8, 8.71);
@@ -179,54 +198,73 @@ export async function company(scene: T.Scene, low: boolean) {
           -2.48 + withdraw * 1.79 + step * 1.96,
           Math.PI * (1 - ease(t, 6.6, 7.44)),
           t < 6.61
-            ? { state: 'exchange', progress: trade }
-            : { state: 'move', speed: 1.52 * Math.sin(withdraw * Math.PI) + start * 1.96 }
+            ? {
+                state: 'exchange',
+                progress: trade,
+                gaze: {
+                  yaw: 0.038,
+                  pitch: -0.32 * (1 - ease(t, 0.43, 2.05)) - 0.074 * ease(t, 2.16, 2.53),
+                  smile: 0.29 * ease(t, 1.58, 2.28) * (1 - ease(t, 2.45, 3.04)) + 0.25 * ease(t, 5.54, 6.45)
+                }
+              }
+            : {
+                state: 'move',
+                speed: 1.52 * Math.sin(withdraw * Math.PI) + start * 1.96,
+                gaze: {
+                  yaw: 0.23 * withdraw * (1 - start),
+                  pitch: -0.41 * ease(t, 10.77, 11.41) * (1 - ease(t, 12.37, 13.06))
+                }
+              }
         );
       // Jack waits to one side so the chase camera can leave the stairwell.
       actor(jack, dt, -1.07, -3.72, -0.41, { untraded: true });
       const incident = t - 10.73;
-      const distance = Math.min(6.31, 1.11 + 1.45 * Math.max(0, t - 7.14));
+      // Keep the demonstration close enough to see the hand catch on
+      // a phone, with a clear lane for the next walker.
+      const lip = 4.08;
+      const elapsed = clamp(t - 7.08, 0, 3.65);
+      const pace = (lip - 0.46) / (3.65 - 0.24);
+      const distance = 0.46 + pace * (elapsed < 0.48 ? (elapsed * elapsed) / 0.96 : elapsed - 0.24);
       if (incident < 0) {
-        if (t > 6.1)
-          actor(candidate, dt, 0.25 * ease(t, 10.35, 10.73), distance, 0, {
-            untraded: true,
-            state: 'balance',
-            speed: 1.45,
-            ...march(distance, 0.504, Infinity, a => 0.25 * ease(a, 5.82, 6.31)),
-            slope: Math.atan(GRADE),
-            wind: 0.46,
-            balance: ease(t, 10.33, 10.72)
-          });
+        actor(candidate, dt, 0.25 * ease(t, 10.35, 10.73), distance, 0, {
+          untraded: true,
+          state: 'balance',
+          speed: pace * clamp(elapsed / 0.48),
+          ...march(distance, 0.441, Infinity, a => 0.25 * ease(a, lip - 0.434, lip)),
+          slope: Math.atan(GRADE),
+          wind: 0.46,
+          balance: ease(t, 10.33, 10.72)
+        });
       } else if (incident < 0.51) {
         const p = clamp(incident / 0.51);
         actor(
           candidate,
           dt,
           0.25 + 0.3 * smooth(p / 0.72),
-          6.31,
+          lip,
           (smooth(p / 0.82) * Math.PI) / 2,
           {
             untraded: true,
             state: 'reach',
             progress: p,
-            leftHand: hand(1, 6.31, true),
-            rightHand: hand(1, 6.31, false)
+            leftHand: hand(1, lip, true),
+            rightHand: hand(1, lip, false)
           },
-          height(6.31) - 1.75 * p * p * (2.7 - 1.7 * p)
+          height(lip) - 1.75 * p * p * (2.7 - 1.7 * p)
         );
       } else if (incident < 1.61) {
-        const root = pullPose(1, 6.31, 0);
+        const root = pullPose(1, lip, 0);
         actor(
           candidate,
           dt,
           root.x,
-          6.31,
+          lip,
           root.yaw,
           {
             untraded: true,
             state: 'hang',
-            leftHand: hand(1, 6.31, true),
-            rightHand: hand(1, 6.31, false),
+            leftHand: hand(1, lip, true),
+            rightHand: hand(1, lip, false),
             grip: 1 - (incident - 0.51) / 1.1
           },
           root.y
@@ -237,10 +275,10 @@ export async function company(scene: T.Scene, low: boolean) {
           candidate,
           dt,
           0.55 + fall * 0.78,
-          6.31,
+          lip,
           Math.PI / 2,
           { untraded: true, state: 'fall' },
-          height(6.31) - 1.75 - 4.905 * fall * fall
+          height(lip) - 1.75 - 4.905 * fall * fall
         );
       }
 
@@ -254,22 +292,22 @@ export async function company(scene: T.Scene, low: boolean) {
         const pitch =
           -0.06 +
           0.102 * toFloor -
-          (still ? 0.17 : 0.91) * (1 - ease(t, 0.22, 1.81)) -
+          (still ? 0.127 : 0.185) * (1 - ease(t, 0.17, 1.82)) -
           1.08 * kneel -
-          0.27 * slipLook -
-          0.25 * emerge;
-        takeStep(camera, yaw, pitch + look.pitch + 0.21, 72);
+          0.383 * slipLook -
+          (0.042 - REST_PITCH) * emerge;
+        takeStep(camera, yaw, pitch + look.pitch - REST_PITCH, 72 - (still ? 0 : 6.6 * slipLook));
       } else {
         camera.position.set(
           0.47 * (toFloor - emerge) + 0.35 * kneel - 1.42 * slipLook + LANDING_OFFSET * emerge,
-          h + 2.04 + 0.35 * kneel + 0.14 * slipLook + 0.278 * emerge,
-          Math.min(8.79, z + 2.56 - 0.33 * kneel + 0.277 * emerge)
+          h + 2.04 + 0.35 * kneel + 0.14 * slipLook + 0.05 * emerge,
+          Math.min(8.79, z + 2.56 - 0.33 * kneel + 0.401 * emerge)
         );
         takeStep(
           camera,
           0.14 * (toFloor - emerge) + 0.22 * kneel + 0.29 * xadenLook - 0.34 * slipLook + look.yaw + back,
-          -0.29 - 0.22 * kneel + look.pitch + 0.21 - 0.139 * emerge,
-          58 + emerge
+          -0.29 - 0.22 * kneel + look.pitch - REST_PITCH - 0.03 * emerge,
+          58 + (CHASE_FOV - 58) * emerge
         );
       }
       return yaw;
@@ -333,20 +371,25 @@ export function arrival(
   if (view === 'first') {
     camera.position.copy(hero.eye);
     camera.position.y = RISE + 1.62 - 0.457 * crouch - 0.058 * threshold;
-    const pitch = mix(-0.21, -0.041, greet) + 0.36 * glimpse;
+    const pitch = mix(REST_PITCH, -0.023, greet) + 0.36 * glimpse;
     camera.position.y += 0.75 * glimpse;
-    takeStep(camera, 0.38 * greet + 0.12 * glimpse + spin, pitch + look.pitch + 0.21, 72 - (still ? 0 : 26 * glimpse));
+    takeStep(
+      camera,
+      0.38 * greet + 0.12 * glimpse + spin,
+      pitch + look.pitch - REST_PITCH,
+      72 - (still ? 0 : 26 * glimpse)
+    );
   } else {
     camera.position.set(
       x + mix(0.16, LANDING_OFFSET, threshold) - 0.79 * glimpse,
-      RISE + 1.99 + 0.43 * glimpse + 0.328 * threshold - 0.19 * crouch,
-      -d + 2.71 + 0.127 * threshold
+      RISE + 1.99 + 0.43 * glimpse + 0.1 * threshold - 0.19 * crouch,
+      -d + 2.961
     );
     takeStep(
       camera,
       0.211 * greet + 0.275 * glimpse + spin,
-      -0.31 + 0.16 * greet + 0.464 * glimpse + look.pitch + 0.21 - 0.119 * threshold,
-      59 - (still ? 0 : 11 * glimpse)
+      -0.31 + 0.139 * greet + 0.485 * glimpse + look.pitch - REST_PITCH - 0.01 * threshold,
+      CHASE_FOV - (still ? 0 : 12 * glimpse)
     );
   }
   return d;
@@ -355,15 +398,15 @@ export function arrival(
 export function title(hero: Rider, camera: T.PerspectiveCamera, t: number, dt: number, still: boolean) {
   hero.setFirstPerson(false);
   const sway = still ? 0 : 0.05 * Math.sin(t * 0.28);
-  actor(hero, dt, 0, 4.94, 0, {
+  actor(hero, dt, 0, 5.044, 0, {
     state: 'balance',
     wind: 0.29,
     pack: 0.18,
     balance: 0.073 + sway,
     slope: Math.atan(GRADE)
   });
-  camera.position.set(-0.81 + sway, 1.66, -1.26);
-  takeStep(camera, 0, -0.039, 47);
+  camera.position.set(-0.948 + sway, 1.62, -1.26);
+  takeStep(camera, 0, -0.012, 51.5);
   const offset = camera.aspect < 1 ? 0.17 : -0.113;
   camera.setViewOffset(innerWidth, innerHeight, innerWidth * offset, 0, innerWidth, innerHeight);
 }

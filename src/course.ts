@@ -94,6 +94,24 @@ function tower(scene: T.Scene, kit: Palette) {
       [0, 0, 0],
       [1.34, 0.28, 0.2, i * 0.23]
     );
+    // Narrow projecting nosings catch the light below the worn treads.
+    const level = -i * 0.166;
+    const front = 4.748 + i * 0.3;
+    b.box('slate', [0, level - 0.052, front], [2.44, 0.032, 0.022], 0.006, 0xb8bac0);
+    for (const side of [-1, 1]) {
+      b.box('iron', [side * 1.054, level - 0.069, front], [0.117, 0.144, 0.028], 0, 0xbda288);
+      for (const y of [0.036, 0.107]) {
+        b.rod(
+          'brass',
+          [side * 1.054, level - y, front + 0.012],
+          [side * 1.054, level - y, front + 0.022],
+          0.014,
+          7,
+          0xaf9064,
+          0.72
+        );
+      }
+    }
   }
   for (const side of [-1, 1]) {
     b.box('granite', [1.53 * side, 0.78, 6.98], [0.6, 6.92, 5.21], 0.014, 0x969caf, [0, 0, 0], [2.7, 2.58]);
@@ -109,8 +127,8 @@ function tower(scene: T.Scene, kit: Palette) {
       );
     }
     b.box('slate', [side * 1.51, 2.46, 4.34], [0.81, 0.15, 0.72], 0.01);
-    for (const z of [5.8, 8.45]) {
-      lamp(b, side * 0.97, 0.57, z, 0.82);
+    for (const z of [4.96, 8.45]) {
+      lamp(b, side * 0.97, z < 6 ? 0.827 : 0.57, z, 0.82, true);
     }
   }
   // Nested archivolts carry a ribbed enclosure above the last flight.
@@ -126,11 +144,12 @@ function tower(scene: T.Scene, kit: Palette) {
   }
   for (const side of [-1, 1]) {
     // Lamps stand in shallow dressed niches. Mounts meet the wall at both ends.
-    for (const z of [5.8, 8.45]) {
+    for (const z of [4.96, 8.45]) {
       const x = 1.185 * side;
-      b.box('iron', [x, 0.564, z], [0.078, 0.699, 0.177], 0.016, 0xb3a393);
-      b.beam('iron', [x, 0.534, z], [0.97 * side, 0.511, z], 0.057, 0.059, 0);
-      b.rod('brass', [x - side * 0.035, 0.826, z], [x - side * 0.06, 0.826, z], 0.045, 8);
+      const mount = z < 6 ? 0.257 : 0;
+      b.box('iron', [x, mount + 0.564, z], [0.078, 0.699, 0.177], 0.016, 0xb3a393);
+      b.beam('iron', [x, mount + 0.534, z], [0.97 * side, mount + 0.511, z], 0.057, 0.059, 0);
+      b.rod('brass', [x - side * 0.035, mount + 0.826, z], [x - side * 0.06, mount + 0.826, z], 0.045, 8);
     }
     // A handrail runs down the stairwell only.
     b.rod('timber', [side * 1.092, 0.88, 4.42], [side * 1.092, -1.78, 9.22], 0.049, 9, 0xbd9b7c);
@@ -191,8 +210,8 @@ function tower(scene: T.Scene, kit: Palette) {
   b.box('stone', [0, -0.14, 0.192], [1.95, 0.28, 0.386], 0.004, 0xb5bfcb, [0, 0, 0], [1.2, 0.38]);
   for (const side of [-1, 1]) {
     lamp(b, 1.346 * side, 1.52, 0.42, 0.8, true);
-    b.rod('iron', [side * 2.13, 0.36, 0.9], [side * 2.13, 4.29, 0.9], 0.047, 10);
-    b.rod('brass', [side * 2.13, 4.23, 0.9], [side * 2.13, 4.58, 0.9], 0.082, 6, 0xffffff, 0.05);
+    b.rod('iron', [side * 2.754, 0.36, 1.078], [side * 2.754, 4.29, 1.078], 0.047, 10);
+    b.rod('brass', [side * 2.754, 4.23, 1.078], [side * 2.754, 4.58, 1.078], 0.082, 6, 0xffffff, 0.05);
   }
 
   crossbars(b, true);

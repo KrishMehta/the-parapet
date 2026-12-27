@@ -124,7 +124,7 @@ export function mountainLight(scene: T.Scene, low: boolean) {
     scene.add(light);
     return light;
   };
-  const fire = flame(-0.76, 1.29, 5.31, 10, 5.7);
+  const fire = flame(-0.797, 1.1, 4.97, 10, 5.7);
   const lantern = flame(1.16, 1.77, 0.72, 5.2, 4.8);
   const threshold = flame(-1.49, RISE + 2.49, -71.1, 16, 7.2);
   flame(0.08, RISE + 2.76, -91.34, 38, 9.8);
