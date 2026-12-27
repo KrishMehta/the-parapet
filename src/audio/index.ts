@@ -15,7 +15,7 @@ export interface SoundFrame {
 }
 
 export type SoundEvent =
-  | 'left' | 'right' | 'slip' | 'catch' | 'pull' | 'fall' | 'safe' | 'thunder' | 'exchange' | 'bell';
+  | 'left' | 'right' | 'slip' | 'catch' | 'pull' | 'fall' | 'safe' | 'thunder' | 'distant' | 'exchange' | 'bell';
 
 type Clip = keyof typeof clips;
 type Track = 'pass' | 'rain' | 'foley';
@@ -329,6 +329,9 @@ export class Soundscape {
         this.hushed = 0.88;
         this.hit('land', 0.31, rate);
         this.breathe(0, true);
+        break;
+      case 'distant':
+        this.hit('thunder', 0.268, rate * 0.94, -0.37 * Math.cos(this.frame.yaw), 0, 'sky');
         break;
       case 'thunder':
         this.hit('thunder', 0.61, rate, -0.18, 0, 'sky');

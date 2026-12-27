@@ -15,6 +15,7 @@ import { load, save } from './settings';
 import { storm } from './storm';
 import { title, company, introCues, weatherAt, arrival, INTRO, ENDING } from './story';
 import { createValley } from './valley';
+import { thunderhead } from './valley/squall';
 import './menu.css';
 import './hud.css';
 
@@ -319,6 +320,7 @@ async function start() {
   function frame(dt: number) {
     clock += dt;
     const previous = timer;
+    const lastStep = sim.time;
     timer += dt;
     if (stage === 'story' && timer >= INTRO) enter('crossing');
     if (stage === 'crossing') tick(dt);
@@ -362,10 +364,15 @@ async function start() {
       if (previous < 2.32 && timer >= 2.32) sound.play('right');
       hud.cinema(timer, input.device, prefs, false, sim.mode === 'story');
     }
-    course.update(clock, distance, rain);
+    const sky =
+      stage === 'story'
+        ? thunderhead(true, timer, previous, prefs.reduced)
+        : thunderhead(false, sim.time, lastStep, prefs.reduced || stage !== 'crossing');
+    if (sky.rumble && stage === 'crossing' && sim.state === 'walk') sound.play('distant');
+    course.update(clock, distance, rain, sky.level);
     weather(clock, dt, wind, warning, rain, prefs.reduced);
     setRiderRain(rain, prefs.reduced ? 0 : clock);
-    valley.update(clock, camera, wind);
+    valley.update(clock, camera, wind, sky.level, sky.tile);
     contact(troupe ? [hero, ...troupe.cast] : [hero]);
     sound.update(dt, {
       wind,

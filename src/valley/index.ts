@@ -12,7 +12,13 @@ import { river } from './river';
 export async function createValley(scene: Scene, low: boolean) {
   const group = new Group();
   group.name = 'Southern ridge and ravine';
-  const weather = { weatherTime: { value: 0 }, wind: { value: 0 }, drift: { value: 0 } };
+  const weather = {
+    weatherTime: { value: 0 },
+    wind: { value: 0 },
+    drift: { value: 0 },
+    cloudLight: { value: 0 },
+    cell: { value: 0 }
+  };
   const repeat = (name: string) => tiled(asset(name));
   const stone = repeat('cliff.webp');
   const [clouds, flow, cliff, strata, firs, peaks, { wards, stonework }] = await Promise.all([
@@ -26,7 +32,7 @@ export async function createValley(scene: Scene, low: boolean) {
   ]);
   const { land, rock } = relief(weather, low, flow, cliff, strata, firs);
   const training = course(weather, cliff, stonework);
-  const vault = sky(weather, clouds, flow);
+  const vault = sky(weather, clouds, flow, low);
   vault.userData.reflect = true;
   wards.traverse(node => {
     if (node instanceof Mesh) node.userData.reflect = true;
@@ -58,10 +64,12 @@ export async function createValley(scene: Scene, low: boolean) {
   });
   return {
     ground: groundQuery(group, rock),
-    update(time: number, camera: PerspectiveCamera, wind: number) {
+    update(time: number, camera: PerspectiveCamera, wind: number, cloudLight = 0, cell = 0) {
       const dt = Math.max(0, Math.min(0.25, time - weather.weatherTime.value));
       weather.weatherTime.value = time;
       weather.wind.value = wind;
+      weather.cloudLight.value = cloudLight;
+      weather.cell.value = cell;
       weather.drift.value += dt * (0.24 + 1.07 * wind);
       training.drum.rotation.z = 2.2 - 1.28 * time;
       camera.updateMatrixWorld();

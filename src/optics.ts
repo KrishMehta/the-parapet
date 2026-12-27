@@ -23,7 +23,8 @@ const screen = /* glsl */ `
 // darkening distant silhouettes, the sky or the gap beneath the parapet.
 const contactShade = /* glsl */ `
   varying vec2 uv0;
-  uniform sampler2D depthMap;
+  uniform sampler2D depthMap, cloudColor;
+  uniform vec3 solar;
   uniform vec2 texel;
   uniform vec4 lens;
   uniform vec2 range;
@@ -32,12 +33,33 @@ const contactShade = /* glsl */ `
     float z = range.x / (1. - d * range.y);
     return z * vec3((coord * 2. - 1. + lens.zw) * lens.xy, -1.);
   }
+  // Approximate single scattering in the rain. Trace back to the opening
+  // in the cloud deck, using resolved depth to cut the shafts at turrets
+  // and treelines. The marching and bilateral resolve share the AO buffer.
+  float shaft(vec2 uv,float z){
+    if(solar.z<.001 || z<6.) return 0.;
+    vec2 toLight=solar.xy-uv;
+    float span=length(toLight*lens.xy);
+    if(span>.72)return 0.;
+    float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+    float sum=0.;
+    for(int i=0;i<16;i++){
+      float t=(float(i)+jitter)*(.882/16.);
+      vec2 p=uv+toLight*t;
+      float visible=step(.999998,texture2D(depthMap,p).r);
+      float strength=dot(texture2D(cloudColor,p).rgb,vec3(.6,.35,.05));
+      sum+=visible*smoothstep(.13,1.21,strength)*(1.-t*.81);
+    }
+    float rangeFade=smoothstep(6.,85.,z);
+    return solar.z*rangeFade*sum*(.136/16.)*(1.-smoothstep(.16,.72,span));
+  }
   void main() {
     vec2 uv = (floor(uv0/texel)+.5)*texel;
     vec3 p = viewPoint(uv);
     float z = -p.z;
+    float ray=shaft(uv,z);
     if (z > 106.) {
-      gl_FragColor = vec4(1., z, 0., 1.);
+      gl_FragColor = vec4(1., z, ray, 1.);
       return;
     }
     vec3 left = p-viewPoint(uv-vec2(texel.x,0.));
@@ -62,7 +84,7 @@ const contactShade = /* glsl */ `
       dir = mat2(-.73737,.67549,-.67549,-.73737)*dir;
     }
     float obscurance = min(.57,sum*.192) * (1.-smoothstep(53.,106.,z));
-    gl_FragColor = vec4(1.-obscurance,z,0.,1.);
+    gl_FragColor = vec4(1.-obscurance,z,ray,1.);
   }
 `;
 
@@ -96,19 +118,19 @@ const print = /* glsl */ `
   #ifdef SHADE
     uniform vec2 range;
     uniform sampler2D depthMap, contactMap;
-    float contact(vec2 uv) {
+    vec2 contact(vec2 uv) {
       float z=range.x/(1.-texture2D(depthMap,uv).r*range.y);
-      if (z>106.) return 1.;
-      float light=0.,weight=0.;
+      vec2 light=vec2(0.);
+      float weight=0.;
       for (int i=0;i<4;i++){
         vec2 delta=vec2((i==0||i==2)?-1.:1.,i<2?-1.:1.);
-        vec2 data=texture2D(contactMap,uv+texel*delta*1.07).rg;
+        vec3 data=texture2D(contactMap,uv+texel*delta*1.07).rgb;
         float difference=(data.y-z)/max(.0001,z*.035);
         float w=1./(1.+difference*difference);
-        light+=data.x*w;
+        light+=data.xz*w;
         weight+=w;
       }
-      return (light+.012)/(weight+.012);
+      return (light+vec2(.012,0.))/(weight+.012);
     }
   #endif
   vec3 colorAt(vec2 uv) {return max(texture2D(image,uv).rgb,vec3(0.));}
@@ -147,7 +169,8 @@ const print = /* glsl */ `
     vec2 uv=uv0;
     vec3 c=resolveImage(uv);
     #ifdef SHADE
-      c*=contact(uv);
+      vec2 visibility=contact(uv);
+      c=c*visibility.x+vec3(.972,.727,.464)*visibility.y;
     #endif
     vec3 bloom=texture2D(glow,uv).rgb*.087+texture2D(halo,uv).rgb*.116+texture2D(scatter,uv).rgb*.141;
     c+=bloom;
@@ -216,7 +239,13 @@ export function photography(
     texel: { value: texel },
     range: { value: range }
   };
-  const shadow = pass(contactShade, { ...depth, lens: { value: lens } });
+  const solar = new T.Vector3();
+  const shadow = pass(contactShade, {
+    ...depth,
+    lens: { value: lens },
+    solar: { value: solar },
+    cloudColor: { value: target.texture }
+  });
   const defines: Record<string, number> = {};
   if (shade) defines.SHADE = 1;
   if (!samples) defines.EDGE_AA = 1;
@@ -284,6 +313,13 @@ export function photography(
     if (ao) {
       const p = camera.projectionMatrix.elements;
       lens.set(1 / p[0], 1 / p[5], p[8], p[9]);
+      solar.set(0.55, 0.26, -0.81).transformDirection(camera.matrixWorldInverse);
+      if (solar.z < -0.04) {
+        const x = (solar.x / (-solar.z * lens.x) - lens.z + 1) * 0.5;
+        const y = (solar.y / (-solar.z * lens.y) - lens.w + 1) * 0.5;
+        const inside = T.MathUtils.smoothstep(Math.min(x, 1 - x, y, 1 - y), 0.0, 0.132);
+        solar.set(x, y, inside * frame.exposure);
+      } else solar.z = 0;
       filter(shadow, ao);
     }
     for (let i = 0; i < levels.length; i++) filter(softFilters[i], levels[i]);
