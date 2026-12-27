@@ -449,3 +449,4 @@ body[data-still=true] *, body[data-still=true] *::before { transition: none !imp
   .lobby { top: 44%; }
   .menu button, .lobby .menu .ruling ~ button { font-size: max(16px,2.2dvh); }
 }
+.option:disabled { opacity: .55; cursor: default; }

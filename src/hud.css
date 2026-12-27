@@ -40,6 +40,7 @@
   min-width: 18em;
 }
 #response { display: block; color: white; margin-top: .23em; letter-spacing: .14em; }
+#heard { position: absolute; left: var(--edge); top: var(--top); font-size: .92em; color: #f5e2c3; font-style: italic; }
 #chase { position: absolute; top: calc(var(--top) + 4.8em); left: var(--edge); color: #ffe6bd; font-style: italic; font-size: .84em; }
 #task { bottom: calc(var(--base) + 1.44em); }
 #cue { display: block; color: var(--lit); font-size: .9em; font-weight: 560; letter-spacing: .18em; margin-bottom: .62em; }
@@ -120,7 +121,8 @@ body:not(:is([data-state=story],[data-state=arrival])) :is(#skip,#viewport),
 #touch { position: fixed; inset: 0; display: none; }
 [data-device=touch] #touch { display: block; }
 [data-device=touch] #pause { display: none; }
-[data-device=touch] #utilities { top: auto; bottom: var(--base); right: var(--edge); }
+[data-device=touch] #utilities { top: auto; bottom: var(--base); left: var(--edge); right: auto; }
+[data-device=touch]:is([data-state=story],[data-state=arrival]) #utilities { bottom: auto; top: calc(var(--top) + 1.65em); }
 .touch-top, .touch-actions { position: absolute; display: flex; right: max(2.4vw,env(safe-area-inset-right)); gap: 1.3vw; }
 .touch-top { top: max(2.9dvh,env(safe-area-inset-top)); }
 .touch-actions { bottom: max(6.3dvh,env(safe-area-inset-bottom)); align-items: flex-end; }
@@ -161,7 +163,8 @@ body:not(:is([data-state=story],[data-state=arrival])) :is(#skip,#viewport),
 #stick.moving i { background: #dbbc81a3; }
 #touch:not([data-context=crossing]) :is(#stick,.touch-actions,#t-back,#t-front),
 body:not(:is([data-state=hang],[data-state=pull])) #t-pull,
-:is([data-state=hang],[data-state=pull]) :is(#stick,#t-grab,#t-brace,#t-dash),
+[data-state=hang] #t-brace,
+:is([data-state=hang],[data-state=pull]) :is(#stick,#t-grab,#t-dash),
 [data-state=fall] :is(#stick,.touch-actions) { display: none; }
 [data-device=touch] #prompt { font-size: .96em; }
 [data-device=touch][data-state=ready] #prompt { gap: .85em; }

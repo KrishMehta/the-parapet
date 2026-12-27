@@ -3,7 +3,7 @@ import { clamp, resting } from './crossing';
 import { icon, type Glyph } from './glyphs';
 
 export type Device = 'keys' | 'touch' | 'pad';
-export type Context = 'menu' | 'story' | 'crossing' | 'arrival' | 'result';
+export type Context = 'menu' | 'story' | 'crossing' | 'arrival' | 'result' | 'paused';
 export type Commands = {
   action: (id: string) => void;
   wake: () => void;
@@ -145,7 +145,8 @@ export class Input {
       return;
     }
     if (!this.inGame()) {
-      if (this.context === 'result' && e.code === 'KeyR') this.commands.action('retry');
+      if ((this.context === 'result' || this.context === 'paused') && e.code === 'KeyR' && !e.repeat)
+        this.commands.action('retry');
       else if (e.code === 'Enter' || e.code === 'Space') {
         if (
           (document.activeElement instanceof HTMLButtonElement ||
@@ -276,7 +277,7 @@ export class Input {
     } else if (pad) {
       const axis = y < -0.55 ? -1 : y > 0.55 ? 1 : x < -0.55 ? -2 : x > 0.55 ? 2 : 0;
       if (pressed(9)) this.commands.action('escape');
-      else if (pressed(8) && this.context === 'result') this.commands.action('retry');
+      else if (pressed(8) && (this.context === 'result' || this.context === 'paused')) this.commands.action('retry');
       else if (pressed(1)) this.commands.action('escape');
       else if (pressed(0)) this.commands.action('ok');
       else

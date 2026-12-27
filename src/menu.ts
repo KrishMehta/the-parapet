@@ -84,7 +84,7 @@ export class Menu {
     this.root.addEventListener('pointerover', e => {
       if (e.pointerType === 'touch') return;
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
-      if (b) this.light(b);
+      if (b && !b.disabled) this.light(b);
     });
     this.root.addEventListener('focusin', e => {
       if (e.target instanceof HTMLButtonElement) this.light(e.target);
@@ -162,16 +162,16 @@ export class Menu {
     if (panel === 'help') text = help(device);
     if (panel === 'riders') text = roster(this.candidate);
     if (panel === 'settings') {
-      const setting = (id: string, label: string, value: string | boolean) => `
-        <button class="option" data-act="${id}"><span>${label}</span><b>${typeof value === 'boolean' ? (value ? 'On' : 'Off') : value}</b></button>`;
+      const setting = (id: string, label: string, value: string | boolean, disabled = false) => `
+        <button class="option" data-act="${id}" ${disabled ? 'disabled' : ''}><span>${label}</span><b>${typeof value === 'boolean' ? (value ? 'On' : 'Off') : value}</b></button>`;
       text = `<section class="folio options">
         ${heading('The Parapet', 'Settings')}
         ${setting('view', 'Camera', p.view === 'first' ? 'First person' : 'Third person')}
         ${setting('sound', 'Sound', !p.muted)}
         ${setting('reduced', 'Reduced motion', p.reduced)}
-        ${setting('bob', 'Head bob', p.bob && !p.reduced)}
+        ${setting('bob', 'Head bob', p.bob && !p.reduced, p.reduced)}
         ${setting('guidance', 'Practice guidance', p.guidance)}
-        <p>Reduced motion softens the weather and keeps the camera steady. Your view is saved across runs.</p>
+        <p>Reduced motion softens the weather and turns off head bob. Your view is saved across runs.</p>
         ${back}
       </section>`;
     }

@@ -71,7 +71,7 @@ async function start() {
   const [valley, course, initial] = await Promise.all([
     createValley(scene, low),
     createCourse(scene, low),
-    createRider(heroId, low)
+    createRider(heroId)
   ]);
   let hero = initial;
   scene.add(hero.group);
@@ -117,7 +117,7 @@ async function start() {
   function show(panel: Panel, focus = '') {
     const play = panel === 'none';
     menu.show(panel, input.device, sim, focus, record);
-    input.setContext(play && stage !== 'lobby' ? stage : panel === 'result' ? 'result' : 'menu');
+    input.setContext(play && stage !== 'lobby' ? stage : panel === 'result' || panel === 'paused' ? panel : 'menu');
     if (!play) hud.root.hidden = true;
     sound.pause(!play && stage !== 'lobby');
     last = performance.now();
@@ -153,7 +153,7 @@ async function start() {
       try {
         if (mode === 'story' && !troupe) await assemble();
         if (heroId !== id) {
-          const next = await createRider(id, low);
+          const next = await createRider(id);
           hero.dispose();
           hero = next;
           heroId = id;
@@ -252,11 +252,8 @@ async function start() {
         prefs.guidance = !prefs.guidance;
         break;
       case 'bob':
-        if (prefs.reduced) {
-          prefs.reduced = false;
-          prefs.bob = true;
-          document.body.dataset.still = 'false';
-        } else prefs.bob = !prefs.bob;
+        if (prefs.reduced) return;
+        prefs.bob = !prefs.bob;
         break;
       default:
         if (id.startsWith('pick-')) {
@@ -331,7 +328,7 @@ async function start() {
       troupe?.play(sim, dt, wait, 0, camera);
       ({ wind, warning, distance, speed } = sim);
       if (sim.time >= JACK_START) jack = sim.jackGap;
-      hud.play(sim, input.device, prefs);
+      hud.play(sim, input.device, prefs, input.values);
     } else if (stage === 'arrival') {
       distance = arrival(hero, camera, prefs.view, sim, timer, dt, prefs.reduced, input.look);
       troupe?.play(sim, dt, wait, Math.max(timer, 0.001), camera);

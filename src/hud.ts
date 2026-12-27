@@ -1,4 +1,4 @@
-import { type Crossing, clamp, LENGTH } from './crossing';
+import { type Controls, type Crossing, clamp, LENGTH } from './crossing';
 import { icon } from './glyphs';
 import type { Device } from './input';
 import { modes } from './menu';
@@ -12,7 +12,7 @@ const beats: [number, string][] = [
   [47, 'One kingdom. Navarre.'],
   [63, 'Dad drew those borders in the air.'],
   [82, 'I trace them with my feet.'],
-  [104, 'One more stone.']
+  [104, 'Left. Right. Keep the rhythm.']
 ];
 
 const bindings = {
@@ -79,7 +79,7 @@ export class Hud {
       <div id="shade"></div>
       <div id="course"><small id="zone"></small><div id="distance"></div><div id="clock"></div></div>
       <div id="signal"><span id="wind"></span><small id="response"></small></div>
-      <div id="chase"></div>
+      <div id="chase"></div><div id="heard"></div>
       <div id="utilities"><span id="muted">${icon('muted')}</span>
         <button class="utility" id="pause" title="Pause" aria-label="Pause">${icon('pause')}</button>
       </div>
@@ -136,12 +136,31 @@ export class Hud {
             : ['Riders Quadrant', 'You made it.']
           : ['The Gauntlet', 'High above the courtyard'];
     this.caption(line[0], line[1]);
+    const sound = intro
+      ? t < 2.1
+        ? 'Boots on stone · A bell above'
+        : t < 3.4
+          ? 'Distant thunder'
+          : t < 6.84
+            ? 'Leather creaks'
+            : t < 9.8
+              ? 'Wind at the opening'
+              : t < 10.86
+                ? 'Thunder · Rain on stone'
+                : t < 12.75
+                  ? 'A boot skids'
+                  : 'Footsteps in the rain'
+      : t < 2.3
+        ? 'The wind dies away'
+        : '';
+    visible('heard', prefs.muted && !!sound);
+    if (prefs.muted) label('heard', sound);
     label('skip', device === 'touch' ? 'Skip' : b.skip + '  ·  Skip');
     label('viewport', b.view + '  ·  Switch view');
     visible('muted', prefs.muted);
   }
 
-  play(sim: Crossing, device: Device, prefs: Preferences) {
+  play(sim: Crossing, device: Device, prefs: Preferences, controls: Controls) {
     const b = bindings[device];
     const { state, mode, warning } = sim;
     const ready = state === 'ready';
@@ -151,10 +170,11 @@ export class Hud {
     this.kind(state);
     this.root.hidden = false;
     visible('muted', prefs.muted);
+    visible('heard', false);
     label('zone', modes[mode]);
     label('distance', Math.floor(Math.max(0, sim.distance)) + ' / ' + LENGTH + ' m');
     label('clock', mode === 'trial' ? timeLabel(sim.time) : '');
-    const wind = moving && Math.abs(warning) > 0.04 ? Math.sign(warning) : 0;
+    const wind = (moving || hang || state === 'reach') && Math.abs(warning) > 0.04 ? Math.sign(warning) : 0;
     visible('signal', !!wind);
     if (wind !== this.direction) {
       this.direction = wind;
@@ -164,13 +184,19 @@ export class Hud {
     if (wind)
       label(
         'response',
-        sim.crouch > 0.75
-          ? 'Braced'
-          : guide
-            ? 'Shift ' + (wind > 0 ? 'left' : 'right') + ' or brace'
-            : device === 'touch'
-              ? 'Hold Brace'
-              : 'Hold ' + b.brace + ' to brace'
+        hang || state === 'reach'
+          ? controls.brace
+            ? 'Brace ready'
+            : state === 'pull'
+              ? 'Brace as you stand'
+              : 'Wind at the edge'
+          : sim.crouch > 0.75
+            ? 'Braced'
+            : guide
+              ? 'Shift ' + (wind > 0 ? 'left' : 'right') + ' or brace'
+              : device === 'touch'
+                ? 'Hold Brace'
+                : 'Hold ' + b.brace + ' to brace'
       );
     const pursued = sim.jackSpeed > 0 && sim.jackGap < 18 && moving;
     visible('chase', pursued);
@@ -189,6 +215,11 @@ export class Hud {
       this.root.style.setProperty('--air', String(1 - sim.effort));
     }
     visible('hold', hang);
+    const catchHint = controls.grab
+      ? 'Catch ready'
+      : device === 'touch'
+        ? 'Tap Catch'
+        : 'Hold ' + b.catch + ' to catch';
     if (ready) {
       const hint = (key: string, text: string) => '<span><kbd>' + key + '</kbd> ' + text + '</span>';
       this.note(
@@ -199,33 +230,48 @@ export class Hud {
       );
     } else if (hang) {
       this.note(
-        state === 'hang' ? 'Grip fading' : 'Keep pulling',
-        device === 'touch' ? 'Hold Pull' : 'Hold <kbd>' + b.pull + '</kbd> to climb'
+        sim.grip <= 0
+          ? 'Grip lost'
+          : sim.grip < 0.45
+            ? 'Grip fading'
+            : state === 'hang'
+              ? 'On the edge'
+              : controls.pull
+                ? 'Keep pulling'
+                : 'Slipping back',
+        sim.grip <= 0 ? '' : device === 'touch' ? 'Hold Pull' : 'Hold <kbd>' + b.pull + '</kbd> to climb'
       );
       this.root.style.setProperty('--grip', String(clamp(sim.grip)));
     } else if (state === 'slip' && sim.canReach) {
-      this.note('Catch the edge', device === 'touch' ? 'Tap Catch' : 'Hold <kbd>' + b.catch + '</kbd>');
+      this.note('Catch the edge', catchHint);
     } else if (moving && need && (mode !== 'practice' || guide)) {
-      this.note(
-        '',
-        'Shift ' +
-          (balance > 0 ? 'left' : 'right') +
-          ' &nbsp; · &nbsp; ' +
-          (device === 'touch' ? 'Tap Catch' : 'Hold ' + b.catch + ' to catch')
-      );
+      this.note('', 'Shift ' + (balance > 0 ? 'left' : 'right') + ' &nbsp; · &nbsp; ' + catchHint);
     } else if (moving && guide && !wind) {
       this.note(
         '',
         sim.time < 6
-          ? 'Tap ' + b.shift + ' to shift your weight'
+          ? device === 'touch'
+            ? 'Nudge the stick to shift your weight'
+            : device === 'pad'
+              ? 'Tilt the left stick to balance'
+              : 'Tap ' + b.shift + ' to shift your weight'
           : sim.time < 12
-            ? b.dash + ' to dash between gusts'
+            ? device === 'touch'
+              ? 'Tap Dash between gusts'
+              : b.dash + ' to dash between gusts'
             : sim.time < 19
-              ? b.look + ' to glance back &nbsp; · &nbsp; ' + b.center + ' to center'
+              ? device === 'touch'
+                ? 'Swipe to look &nbsp; · &nbsp; Tap Center'
+                : b.look + ' to glance back &nbsp; · &nbsp; ' + b.center + ' to center'
               : ''
       );
     } else if (moving && mode === 'story' && !wind && sim.time < 2.3) {
-      this.note('', b.dash + ' to dash &nbsp; · &nbsp; ' + b.look + ' to glance back');
+      this.note(
+        '',
+        device === 'touch'
+          ? 'Tap Dash &nbsp; · &nbsp; Hold Look back'
+          : b.dash + ' to dash &nbsp; · &nbsp; ' + b.look + ' to glance back'
+      );
     } else this.note('', '');
 
     if (moving && mode === 'story' && sim.feet.count !== this.steps) {
