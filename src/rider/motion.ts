@@ -477,16 +477,18 @@ export class Motion {
     for (const side of sides) {
       b['Skirt' + sideLabel(side)].local(-0.024 - 0.08 * run + 0.042 * sin(phase + side), side * 0.019);
     }
-    const blinkPhase = (t * (0.84 + 0.047 * sin(this.index * 3.71)) + 0.071 * sin(t * 0.41)) % 3.3;
+    const blinkPhase = (t * (0.84 + 0.047 * sin(this.index * 3.71)) + 0.071 * sin(t * 0.41) + this.index * .28) % 3.3;
     const blink = ease(1.649, 1.718, blinkPhase) * (1 - ease(1.729, 1.852, blinkPhase));
+    const greeting = c.state === 'greet' ? ease(0, .45, c.progress) : 0;
+    const squint = .127 * greeting + .092 * abs(wind) + .066 * c.stress;
     for (const mesh of this.face) {
       const ids = mesh.morphTargetDictionary!;
       const weight = mesh.morphTargetInfluences!;
-      if (ids.Blink != null) weight[ids.Blink] = blink;
+      if (ids.Blink != null) weight[ids.Blink] = mix(squint, 1, blink);
       if (ids.Glance != null) weight[ids.Glance] = 0.16 * sin(t * 1.13 + 0.7) - 0.23 * c.lean;
-      if (ids.Look != null) weight[ids.Look] = mix(0.16 * sin(t * 0.65) - 0.38 * walk, 0.46, c.hook);
+      if (ids.Look != null) weight[ids.Look] = mix(0.16 * sin(t * 0.65) - 0.38 * walk, 0.46, c.hook) - .153 * greeting;
       if (ids.Breathe != null) weight[ids.Breathe] = (0.18 + 0.41 * c.stress + 0.32 * run) * (0.62 + 0.38 * cos(this.breath));
-      if (ids.Smile != null) weight[ids.Smile] = c.state === 'greet' ? ease(0, 0.45, c.progress) : 0;
+      if (ids.Smile != null) weight[ids.Smile] = .78 * greeting;
     }
   }
 

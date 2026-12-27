@@ -1,9 +1,9 @@
 import * as T from 'three';
 
-import { GRADE, LENGTH, clamp, height } from './crossing';
+import { GRADE, HALF_WIDTH, LENGTH, clamp, height } from './crossing';
 import type { Rider } from './rider';
 
-/** Contact occlusion under the boots and body in the overcast light, clipped to the cap. */
+/** Contact occlusion under hands, boots and body in the overcast light, clipped to the cap. */
 export function contacts(scene: T.Scene) {
   const mesh = new T.InstancedMesh(
     new T.PlaneGeometry(1, 1),
@@ -29,7 +29,7 @@ export function contacts(scene: T.Scene) {
       varying vec3 world;
       varying float strength;
       void main() {
-        if (world.z<0. && world.z>-${LENGTH.toFixed(1)} && abs(world.x)>.23) discard;
+        if (world.z<0. && world.z>-${LENGTH.toFixed(1)} && abs(world.x)>${HALF_WIDTH.toFixed(3)}) discard;
         gl_FragColor=vec4(.018,.018,.033,strength*(1.-smoothstep(.06,1.,length(uv0))));
       }
     `
@@ -45,13 +45,13 @@ export function contacts(scene: T.Scene) {
   const point = new T.Vector3(),
     patch = new T.Object3D(),
     tint = new T.Color();
-  const bones = new WeakMap<Rider, T.Object3D[]>();
-  function stamp(x: number, z: number, yaw: number, width: number, length: number, alpha: number) {
-    if (alpha < 0.006) return;
+  const bones = new WeakMap<Rider, { boots: T.Object3D[]; hands: T.Object3D[] }>();
+  function stamp(x: number, z: number, yaw: number, width: number, length: number, alpha: number, lift = .003) {
+    if (alpha < 0.006 || mesh.count === mesh.instanceMatrix.count) return;
     const onCap = z < 0 && z > -LENGTH;
     const stair = z > 4.44 && z < 9.18 && Math.abs(x) < 1.24;
     const ground = stair ? -0.166 * Math.floor((z - 4.44) / 0.3) : height(-z);
-    patch.position.set(x, ground + 0.003, z);
+    patch.position.set(x, ground + lift, z);
     patch.rotation.set((onCap ? Math.atan(GRADE) : 0) - Math.PI / 2, 0, yaw, 'XYZ');
     patch.scale.set(width, length, 1);
     patch.updateMatrix();
@@ -62,16 +62,37 @@ export function contacts(scene: T.Scene) {
     mesh.count = 0;
     for (const r of actors) {
       const { position: p, visible, rotation } = r.group;
-      if (!visible || (p.y < height(-p.z) - 0.15 && p.z < 4.44)) continue;
+      if (!visible) continue;
+      let joints = bones.get(r);
+      if (!joints) {
+        const pair = (part: string) => ['L', 'R'].map(side => r.group.getObjectByName(part + side)!);
+        joints = { boots: pair('Boot'), hands: pair('Tips') };
+        bones.set(r, joints);
+      }
       const yaw = rotation.y;
       const cap = p.z < 0 && p.z > -LENGTH;
+      const drop = height(-p.z) - p.y;
+      if (drop > .15 && p.z < 4.44) {
+        // The finger joints rest 25 mm above the coping in both cuts.
+        // Fade at release as the knuckles come up, before the hips turn.
+        if (!cap || drop > 2) continue;
+        for (const tip of joints.hands) {
+          tip.getWorldPosition(point);
+          const rise = point.y - height(-point.z);
+          const lateral = Math.abs(Math.abs(point.x) - HALF_WIDTH);
+          const load = clamp(1 - Math.abs(rise - .025) * 23) * clamp((.077 - lateral) * 34);
+          if (!load) continue;
+          const side = Math.sign(point.x);
+          const centre = point.x - side * .023;
+          stamp(centre, point.z, 0, .177, .148, .49 * load, .0006);
+          stamp(centre, point.z, 0, .082, .103, .62 * load, .0006);
+          stamp(side * (HALF_WIDTH - .006), point.z - Math.sign(point.z - p.z) * .088,
+            0, .075, .049, .63 * load, .0006);
+        }
+        continue;
+      }
       if (p.z < 4.4) stamp(p.x, p.z, yaw, cap ? 0.45 : 1.12, 1.07, 0.36);
-      if (!bones.has(r))
-        bones.set(
-          r,
-          ['BootL', 'BootR'].map(key => r.group.getObjectByName(key)!)
-        );
-      for (const bone of bones.get(r)!) {
+      for (const bone of joints.boots) {
         bone.getWorldPosition(point);
         const rise = point.y - height(-point.z) - 0.088;
         stamp(

@@ -1,10 +1,13 @@
 import type { MeshStandardMaterial } from 'three';
 
+import { riderRain } from './surface';
+
 // Shadowed direct lighting for cylindrical fibres. The two elongated highlights
 // sit at different offsets along a strand. The broader one picks up the dye.
 // vMapUv.y runs from root to tip throughout the hair atlas.
 const scattering = /* glsl */ `
 varying vec3 capNormal;
+uniform float rainfall;
 vec3 fibre;
 float fibreVariation;
 float freeEnds;
@@ -23,12 +26,12 @@ void strandLight(const in IncidentLight light, const in vec3 position,
   float diffuse = wrap * (.63 + .37 * cylindrical);
   float shine = HT + (.096 + .14 * fibreVariation) * HN;
   float tint = HT - (.17 - .18 * fibreVariation) * HN;
-  float gloss = exp2(-126. * shine * shine);
+  float gloss = exp2(-(126. + 101. * rainfall) * shine * shine);
   float secondary = exp2(-40. * tint * tint);
   float rim = 1. - min(1., abs(dot(N, V)));
   float scatter = (freeEnds + .52 * rim * rim) * max(.0, -LN + .24);
   vec3 pigment = sqrt(max(vec3(.0001), m.diffuseColor));
-  vec3 sheen = gloss * .016 + secondary * (.009 + .073 * pigment);
+  vec3 sheen = gloss * (.016 + .018 * rainfall) + secondary * (.009 + .073 * pigment);
   vec3 through = (.002 + .047 * pigment) * scatter;
   result.directSpecular += light.color * sheen * wrap * (.87 + fibreVariation);
   result.directDiffuse += light.color * (m.diffuseColor * RECIPROCAL_PI * diffuse + through);
@@ -43,6 +46,7 @@ export function dressHair(material: MeshStandardMaterial) {
   material.alphaTest = 0.109;
   material.forceSinglePass = true;
   material.onBeforeCompile = shader => {
+    shader.uniforms.rainfall = riderRain;
     shader.vertexShader =
       'varying vec3 capNormal;\n' +
       shader.vertexShader.replace(
@@ -63,11 +67,14 @@ export function dressHair(material: MeshStandardMaterial) {
           diffuseColor.a *= smoothstep(.022, .155, vMapUv.y);
           // Let skylight through loose strata while keeping the base opaque.
           diffuseColor.a *= vMapUv.x < .35 ? .853 : .764;
+          diffuseColor.a *= 1. - .104 * rainfall;
         }
         freeEnds = (1. - diffuseColor.a) * .17;
         diffuseColor.a = smoothstep(alphaTest, .93, diffuseColor.a);
         if (diffuseColor.a <= .052) discard;
-        diffuseColor.rgb *= 1.45;
+        // Wet locks darken between specular bands and pull together.
+        float clump = smoothstep(.21,.82,sampledDiffuseColor.g);
+        diffuseColor.rgb *= 1.45 - rainfall * (.416 - .245 * clump);
       `
       )
       .replace(
@@ -116,6 +123,8 @@ export function dressHair(material: MeshStandardMaterial) {
           float comb = exp2(-38.*band*band)*sky*strand*strand;
           vec3 tint = vec3(.87,.92,1.)*.009 + .071*diffuseColor.rgb;
           outgoingLight += tint*(.24+ridge)*comb;
+          float slick = exp2(-117.*band*band)*strand*sky;
+          outgoingLight += rainfall*vec3(.025,.031,.038)*slick*clump;
           float lifted = smoothstep(.44,.89,crown.y);
           float mantle = (.18 + .43*strand) * rim * (.41+.59*lifted);
           outgoingLight += vec3(.022,.021,.022) * mantle * closeUp;

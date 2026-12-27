@@ -161,8 +161,9 @@ export async function createRider(preset = 0, background = false, inverseBoots =
   for (const mesh of parts) mesh.geometry = tailoring.fit(mesh);
   const kit = group.getObjectByName('Kit' + index) as THREE.SkinnedMesh;
   const firstPerson = { value: 0 };
+  const bearing = { value: 0 };
   const viewMaterial = (primary.material as THREE.MeshStandardMaterial).clone();
-  trainingKit(viewMaterial, firstPerson);
+  trainingKit(viewMaterial, firstPerson, presets[index].body === 'm', bearing);
   primary.material = kit.material = viewMaterial;
   const gear = fitGear(group, primary, kit, inverseBoots, officer);
   const pack = officer ? undefined : rucksack(viewMaterial, background, presets[index].body === 'm');
@@ -172,6 +173,9 @@ export async function createRider(preset = 0, background = false, inverseBoots =
   function update(dt: number, pose: RiderPose = {}) {
     motion.update(Math.max(0, Math.min(0.1, dt)), pose);
     pack?.update(pose.pack ?? 0);
+    const progress = pose.progress ?? 0;
+    bearing.value = pose.state === 'hang' ? 1 : pose.state === 'pull' ? 1 - progress :
+      pose.state === 'reach' ? Math.max(0, progress * 4 - 3) : 0;
     gear.exchange(pose.state === 'exchange' ? (pose.progress ?? 0) : pose.untraded ? 0 : 1);
   }
   update(0);

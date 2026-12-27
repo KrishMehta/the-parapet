@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { PerspectiveCamera, SkinnedMesh, Vector3 } from 'three';
+import { InstancedMesh, Matrix4, PerspectiveCamera, Scene, SkinnedMesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 import { follow, poseRider, straight } from '../src/camera';
+import { contacts } from '../src/contact';
 import { Crossing, Feet, GRADE, HALF_WIDTH, STEP, hand, height, resting } from '../src/crossing';
+import { fitGear } from '../src/rider/gear';
 import { Motion } from '../src/rider/motion';
 import { createTailoring } from '../src/rider/proportions';
 import { pullPose } from '../src/rider/recovery';
@@ -67,7 +69,84 @@ async function mannequin(cut: string) {
   return { rider, scene, motion, soles, knees, palms, gap };
 }
 
+test('The twin sword hilts do not protrude through the pack in Practice', async () => {
+  const { scene } = await mannequin('m');
+  const skin = scene.getObjectByName('Uniform') as SkinnedMesh;
+  const kit = scene.getObjectByName('Kit9') as SkinnedMesh;
+  const gear = fitGear(scene, skin, kit, false, false);
+  const { index, attributes: { position } } = kit.geometry;
+  for (const i of index!.array) {
+    if (position.getY(i) > 1.54) assert.ok(position.getZ(i) < .09);
+  }
+  gear.dispose();
+});
+
+for (const cut of ['f', 'f-low']) {
+  test('Exchanging the left boot keeps the knee guard and metal fittings intact (' + cut + ')', async () => {
+    const { scene } = await mannequin(cut);
+    const skin = scene.getObjectByName('Uniform') as SkinnedMesh;
+    const kit = scene.getObjectByName('Kit0') as SkinnedMesh;
+    const gear = fitGear(scene, skin, kit, false, false);
+    const { index, drawRange, attributes: { position, uv, color } } = skin.geometry;
+    gear.exchange(0);
+    const original = Array.from({ length: color.count }, (_, i) => color.getX(i));
+    gear.exchange(.5);
+    const removed = new Set(index!.array.slice(0, drawRange.start));
+    assert.ok(removed.size > 0);
+    for (let i = drawRange.start; i < index!.count; i++) {
+      assert.ok(!removed.has(index!.getX(i)), 'the handoff split a panel across triangles');
+    }
+    gear.view(true);
+    assert.deepEqual(new Set(index!.array.slice(0, drawRange.start)), removed);
+    gear.exchange(1);
+    assert.equal(drawRange.start, 0);
+    let changed = 0;
+    for (let i = 0; i < position.count; i++) {
+      if (removed.has(i)) assert.ok(position.getX(i) < 0 && position.getY(i) < .455);
+      if (position.getX(i) < 0 && position.getY(i) < .085) assert.ok(removed.has(i));
+      if (original[i] === color.getX(i)) continue;
+      assert.ok(removed.has(i), 'dye changed outside the exchanged boot');
+      assert.ok(uv.getX(i) <= .75 || uv.getY(i) >= .25, 'hardware recolored with the leather');
+      changed++;
+    }
+    assert.ok(changed > 0);
+    gear.exchange(0);
+    for (let i = 0; i < color.count; i++) assert.equal(color.getX(i), original[i]);
+    gear.dispose();
+  });
+}
+
 for (const cut of ['f', 'm']) {
+  test('Grip shadows follow the hands up the slope and clear on release (' + cut + ')', async () => {
+    const { rider, scene, motion } = await mannequin(cut);
+    const world = new Scene();
+    const shade = contacts(world);
+    const batch = world.children[0] as InstancedMesh;
+    const matrix = new Matrix4();
+    for (const side of sides) for (const progress of [0, .42, .72]) {
+      const root = pullPose(side, 7, progress);
+      scene.position.copy(root);
+      scene.rotation.y = root.yaw;
+      const leftHand = hand(side, 7, true), rightHand = hand(side, 7, false);
+      motion.update(.03, { state: progress ? 'pull' : 'hang', progress, leftHand, rightHand });
+      shade([rider]);
+      if (progress === .72) {
+        assert.equal(batch.count, 0);
+        continue;
+      }
+      const points = Array.from({ length: batch.count }, (_, i) => {
+        batch.getMatrixAt(i, matrix);
+        return new Vector3().setFromMatrixPosition(matrix);
+      });
+      for (const target of [leftHand, rightHand]) {
+        assert.ok(points.some(p => Math.abs(p.z - target.z) < .02 && Math.abs(p.x - target.x) < .07));
+      }
+      for (const point of points) {
+        assert.ok(Math.abs(point.x) <= HALF_WIDTH && Math.abs(point.y - height(-point.z)) < .001);
+      }
+    }
+  });
+
   test('The hands and rolling toe keep purchase during a haul from either edge (' + cut + ')', async () => {
     const { scene, motion, soles, palms, gap } = await mannequin(cut);
     for (const side of sides) {
