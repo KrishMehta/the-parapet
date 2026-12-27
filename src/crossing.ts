@@ -137,6 +137,7 @@ export class Crossing {
   vertical = 0;
   catches = 0;
   slips = 0;
+  slippedAt = -Infinity;
   jack = -2.7;
   jackSpeed = 0;
   shove = 0;
@@ -224,6 +225,7 @@ export class Crossing {
       this.x = mix(this.from.x, this.side * (HALF_WIDTH + 0.32), smooth(p / 0.72));
       this.drop = mix(this.from.drop, 1.75, p * p * (2.7 - 1.7 * p));
       if (p === 1) {
+        this.crouch = 0;
         this.grip = 1;
         this.catches++;
         this.enter('hang', 'catch');
@@ -233,7 +235,10 @@ export class Crossing {
     if (this.state === 'hang' || this.state === 'pull') {
       this.grip -= STEP * (0.166 + Math.abs(this.gust) * 0.035);
       if (this.grip <= 0) {
-        this.fall();
+        // Lose height along the same contact path before the fingers release.
+        this.grip = 0;
+        this.pull = Math.max(0, this.pull - STEP * 2.2);
+        if (!this.pull) this.fall();
         return;
       }
       if (this.state === 'hang' && input.pull && this.age >= 0.18) this.enter('pull', 'pull');
@@ -309,6 +314,7 @@ export class Crossing {
     } else if (Math.abs(this.x) > HALF_WIDTH || this.restingTime > 0.11) {
       this.side = Math.sign(this.x || foot.x);
       this.slips++;
+      this.slippedAt = this.time;
       this.ledge = this.distance;
       this.enter('slip', 'slip');
     }

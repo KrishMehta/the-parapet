@@ -7,6 +7,9 @@ export type View = 'first' | 'third';
 export type Look = { yaw: number; pitch: number; back: boolean };
 export const straight = (): Look => ({ yaw: 0, pitch: -0.21, back: false });
 
+// Release the load from the arms without snapping from the held pose to free fall.
+const RELEASE = 0.24;
+
 export function poseRider(hero: Rider, sim: Crossing, dt: number) {
   const { state, distance, x, side, feet } = sim;
   const hanging = state === 'pull' || state === 'hang';
@@ -35,12 +38,11 @@ export function poseRider(hero: Rider, sim: Crossing, dt: number) {
     pose.progress = sim.pull;
     pose.leftHand = hand(side, distance, true);
     pose.rightHand = hand(side, distance, false);
-  } else if (state === 'reach') {
+  } else if (state === 'reach' || (falling && sim.reach === 1 && sim.age < RELEASE)) {
     hero.group.rotation.y = (side * sim.turn * Math.PI) / 2;
     pose.state = 'reach';
     pose.balance = 0;
-    pose.crouch = 0;
-    pose.progress = sim.reach;
+    pose.progress = falling ? 1 - smooth(sim.age / RELEASE) : sim.reach;
     pose.leftHand = hand(side, distance, true);
     pose.rightHand = hand(side, distance, false);
   } else if (falling || state === 'slip') {
@@ -70,7 +72,7 @@ function chase(
   const forward = Math.cos(yaw),
     across = Math.sin(yaw);
   // A slight shoulder offset reveals the two edges ahead of the boots.
-  const offset = 0.51 * (1 - grip) * (falling ? 0 : 1) * Math.cos(pitch);
+  const offset = 0.51 * (1 - grip) * (falling ? 1 - smooth(sim.age / RELEASE) : 1) * Math.cos(pitch);
   const opposite = smooth((0.01 - sim.side * across) / 0.78);
   const above = grip * opposite;
   aim.copy(root);
@@ -114,8 +116,14 @@ export function follow(
   const hang = sim.state === 'hang' || sim.state === 'pull';
   const drop = sim.state === 'fall' || sim.state === 'lost';
   const reaching = sim.state === 'reach';
-  const grip = hang ? 1 - smooth((sim.pull - 0.64) / 0.36) : reaching ? smooth(sim.reach) : 0;
-  const heading = drop ? (sim.side * Math.min(1.24, sim.turn) * Math.PI) / 2 : hero.group.rotation.y;
+  const grip = hang
+    ? 1 - smooth((sim.pull - 0.64) / 0.36)
+    : reaching
+      ? smooth(sim.reach)
+      : drop && sim.reach === 1
+        ? 1 - smooth(sim.age / RELEASE)
+        : 0;
+  const heading = drop ? (sim.side * Math.min(reduced ? 1 : 1.24, sim.turn) * Math.PI) / 2 : hero.group.rotation.y;
   const yaw = heading + look.yaw + (look.back ? Math.PI : 0);
   const pitch = clamp(look.pitch, -Math.PI / 2, 1.46);
   hero.setFirstPerson(view === 'first');
@@ -125,13 +133,22 @@ export function follow(
     camera.position.copy(hero.eye);
     if (sim.state === 'pull' && !reduced)
       camera.rotation.x = Math.max(-Math.PI / 2, pitch - 1.25 * Math.sin(Math.PI * sim.pull) ** 2);
-    if (!hang && !drop && !reaching && sim.state !== 'slip') {
-      camera.position.y = root.y + 1.605 - 0.36 * sim.crouch;
-      if (reduced) {
-        camera.position.x = root.x;
-        camera.position.z = root.z - 0.12;
+    if (!hang && !drop) {
+      // Remove the vertical cadence from the skinned eye, keeping the height
+      // of the walking, sprinting and braced poses. Blend into a slip.
+      const offEdge = reaching || sim.state === 'slip';
+      const blend = offEdge ? smooth((sim.time - sim.slippedAt) / 0.21) : 0;
+      const pace = Math.abs(sim.speed);
+      const run = smooth((pace - 1.6) / 1.26);
+      const lean = offEdge ? sim.side : clamp(sim.balance, -1, 1);
+      const y =
+        root.y + 1.597 - 0.457 * sim.crouch - 0.032 * smooth(pace / 0.84) - 0.029 * run - 0.018 * Math.abs(lean);
+      camera.position.y = mix(y, hero.eye.y, blend);
+      if (reduced || offEdge) {
+        camera.position.x = mix(root.x + (reduced ? 0 : 0.177 * lean), hero.eye.x, blend);
+        camera.position.z = mix(root.z - 0.15 - 0.155 * sim.crouch - 0.065 * run, hero.eye.z, blend);
       }
-      if (bob && !reduced) camera.position.y += 0.018 * Math.sin(sim.feet.phase * 2) * clamp(Math.abs(sim.speed));
+      if (bob && !reduced) camera.position.y += (1 - blend) * 0.018 * Math.sin(sim.feet.phase * 2) * clamp(pace);
     }
   } else {
     camera.fov = 59;

@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { SkinnedMesh, Vector3 } from 'three';
+import { PerspectiveCamera, SkinnedMesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
-import { poseRider } from '../src/camera';
+import { follow, poseRider, straight } from '../src/camera';
 import { Crossing, Feet, GRADE, HALF_WIDTH, STEP, hand, height, resting } from '../src/crossing';
 import { Motion } from '../src/rider/motion';
 import { createTailoring } from '../src/rider/proportions';
@@ -101,8 +101,10 @@ for (const cut of ['f', 'm']) {
       sim.tick({ ...resting(), steer: side });
       assert.equal(sim.state, 'slip');
       for (let i = 0; i < 140; i++) {
-        sim.tick({ ...resting(), grab: sim.age >= delay });
+        const before = rider.eye.clone();
+        sim.tick({ ...resting(), brace: delay > 0, grab: sim.age >= delay });
         poseRider(rider, sim, STEP);
+        if (i > 0) assert.ok(before.distanceTo(rider.eye) < .12, 'the camera jumped during the catch');
         scene.updateMatrixWorld(true);
         const contact = Math.min(...soles.map(gap), ...palms.map(gap), gap(knees));
         assert.ok(contact > -.001, 'wall penetration ' + contact + ' at ' + sim.state + ' ' + i);
@@ -111,6 +113,35 @@ for (const cut of ['f', 'm']) {
       assert.equal(sim.state, 'hang');
       assert.ok(Math.max(...palms.map(gap)) < .001);
     }
+  });
+
+  test('A failed pull releases from the lip without a camera cut (' + cut + ')', async () => {
+    const { rider } = await mannequin(cut);
+    const camera = new PerspectiveCamera();
+    const sim = new Crossing('practice');
+    sim.state = 'walk';
+    sim.distance = 8;
+    sim.x = HALF_WIDTH - .022;
+    sim.vx = .66;
+    sim.feet = new Feet(sim.distance, sim.x);
+    let highest = 0;
+    let previous = camera.position.clone();
+    for (let i = 0; i < 1140; i++) {
+      sim.tick({ ...resting(), steer: 1, grab: true, pull: sim.grip < .205 });
+      poseRider(rider, sim, STEP);
+      follow(camera, rider, sim, 'first', straight(), false);
+      if (i > 0) {
+        const step = camera.position.distanceTo(previous);
+        assert.ok(step < .13, 'jump of ' + step + ' m at ' + sim.state + ' ' + i);
+      }
+      previous.copy(camera.position);
+      highest = Math.max(highest, sim.pull);
+      if (String(sim.state) === 'fall' && sim.age > .3) break;
+    }
+    assert.ok(highest > .65 && highest < 1);
+    assert.equal(sim.state, 'fall');
+    assert.equal(sim.grip, 0);
+    assert.equal(sim.pull, 0);
   });
 
   test('The planted sole stays fixed through a dash, a brace and a counterstep (' + cut + ')', async () => {
