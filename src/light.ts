@@ -1,8 +1,9 @@
 import * as T from 'three';
 
+import { RISE, height } from './crossing';
 import { V } from './stone';
 
-export const lightVector = V(0.56, 0.72, -0.54).normalize();
+export const lightVector = V(0.49, 0.52, -0.76).normalize();
 
 /** Small HDR lighting probe. The visible sky is supplied by the mountain scene. */
 function skyProbe() {
@@ -10,7 +11,7 @@ function skyProbe() {
     h = 96,
     buf = new Uint16Array(w * h * 4);
   const dir = V(),
-    sunColor = new T.Color(0xffe8bd);
+    sunColor = new T.Color(0xffe9cd);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const u = (x / w) * Math.PI * 2 - Math.PI,
@@ -21,8 +22,13 @@ function skyProbe() {
         new T.Color(0xf3dcc2),
         Math.pow(1 - Math.abs(dir.y), 4) * (0.48 + light * 0.35)
       );
-      col.multiplyScalar(dir.y < 0 ? 0.075 : 1.15);
-      const sun = light ** 620 * 17 + light ** 25 * 2.35;
+      // A narrow light source under the cloud shelf gives wet leather a
+      // long rim. The forest cuts into the sky at the foot of the pass.
+      const ridge = 0.038 + 0.085 * Math.cos(u * 5) + 0.04 * Math.sin(u * 15);
+      const openness = T.MathUtils.smoothstep(dir.y, ridge - 0.08, ridge + 0.09);
+      const slit = Math.exp(-((dir.y - 0.21) ** 2) * 72);
+      col.multiplyScalar(0.074 + openness * (0.945 + 0.69 * slit));
+      const sun = light ** 420 * 21 + light ** 25 * 2.15;
       const off = (y * w + x) * 4;
       for (const [c, value] of [
         col.r + sun * sunColor.r,
@@ -94,5 +100,53 @@ function compactSky() {
 export function reflections(renderer: T.WebGLRenderer, scene: T.Scene) {
   const hdr = renderer.extensions.has('EXT_color_buffer_float');
   scene.environment = hdr ? skyProbe() : compactSky();
-  scene.environmentIntensity = hdr ? 0.42 : 0.91;
+  scene.environmentIntensity = hdr ? 0.35 : 0.78;
+}
+
+/** Follow the walker with a small, texel-stable shadow map. The two axes
+ * match the directional light's orthographic camera, including on the slope. */
+export function mountainLight(scene: T.Scene, low: boolean) {
+  const ambient = new T.HemisphereLight(0xc9deff, 0x62524e, 1.26);
+  const sun = new T.DirectionalLight(0xffeed8, 2.48);
+  const right = V(0, 1, 0).cross(lightVector).normalize();
+  const up = lightVector.clone().cross(right);
+  sun.castShadow = !low;
+  sun.shadow.mapSize.set(1536, 1536);
+  Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 34 });
+  sun.shadow.normalBias = 0.008;
+  sun.shadow.bias = -0.000105;
+  sun.shadow.radius = 2.6;
+  const fill = new T.DirectionalLight(0xc4dfff, 0.81);
+  fill.position.set(-4, 3, 7);
+  const flame = (x: number, y: number, z: number, power: number, reach: number) => {
+    const light = new T.PointLight(0xffa753, power, reach);
+    light.position.set(x, y, z);
+    scene.add(light);
+    return light;
+  };
+  const fire = flame(-0.76, 1.29, 5.31, 10, 5.7);
+  const lantern = flame(1.16, 1.77, 0.72, 5.2, 4.8);
+  const threshold = flame(-1.49, RISE + 2.49, -71.1, 16, 7.2);
+  flame(0.08, RISE + 2.76, -91.34, 38, 9.8);
+  scene.add(ambient, sun, sun.target, fill);
+  const target = sun.target.position;
+  const texel = 12 / sun.shadow.mapSize.x;
+  function snap(axis: T.Vector3) {
+    const n = target.dot(axis);
+    target.addScaledVector(axis, texel * Math.round(n / texel) - n);
+  }
+  function update(t: number, distance: number, light = 0) {
+    target.set(0, height(distance) + 0.75, -distance);
+    snap(right);
+    snap(up);
+    sun.position.copy(target).addScaledVector(lightVector, 18.5);
+    ambient.intensity = 1.26 + 0.56 * light;
+    fill.intensity = 0.81 + 0.78 * light;
+    sun.intensity = 2.48 + 0.31 * light;
+    fire.intensity = 10.6 + 0.37 * Math.sin(13.1 * t) + 0.29 * Math.sin(20.3 * t);
+    lantern.intensity = 5.12 + 0.23 * Math.cos(8.2 * t) + 0.15 * Math.sin(13.4 * t);
+    threshold.intensity = 17.4 + 0.58 * Math.sin(10.1 * t);
+  }
+  update(0, 0);
+  return update;
 }

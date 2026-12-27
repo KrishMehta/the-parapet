@@ -2,6 +2,8 @@ import * as T from 'three';
 
 import { arch, barrel, coping, crate, door, facade, lamp, lancet, ledger, spire, springer } from './architecture';
 import { DROP, GRADE, HALF_WIDTH, LENGTH, RISE, height } from './crossing';
+import { mountainLight } from './light';
+import { wetView } from './reflection';
 import { wetStone, wetPaving } from './storm';
 import { A, Batch, materials, random, type XYZ } from './stone';
 
@@ -569,38 +571,17 @@ export function buildMasonry(scene: T.Scene, kit: Palette) {
 
 export async function createCourse(scene: T.Scene, low: boolean) {
   const kit = await materials(low);
-  const damp = wetStone(kit.mat.lip);
-  const paving = wetPaving(kit.mat.cobble);
+  const wet = wetView(scene, low);
+  const damp = wetStone(kit.mat.lip, wet.uniforms, kit.maps);
+  const paving = wetPaving(kit.mat.cobble, wet.uniforms);
   buildMasonry(scene, kit);
-  const ambient = new T.HemisphereLight(0xd8e5ff, 0x776559, 1.6);
-  const sun = new T.DirectionalLight(0xffebd0, 2.1);
-  sun.position.set(8, 11, -6);
-  sun.castShadow = !low;
-  sun.shadow.mapSize.set(1536, 1536);
-  Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 31 });
-  sun.shadow.normalBias = 0.012;
-  sun.shadow.bias = -0.00015;
-  sun.shadow.radius = 2;
-  const fill = new T.DirectionalLight(0xc3dbff, 0.88);
-  fill.position.set(-4, 4, 6);
-  const fire = new T.PointLight(0xffaa5a, 12, 6);
-  fire.position.set(-0.7, 1.37, 5.31);
-  const lantern = new T.PointLight(0xffad57, 6, 4.8);
-  lantern.position.set(1.15, 1.77, 0.73);
-  const end = new T.PointLight(0xffbf76, 18, 7);
-  end.position.set(-1.6, RISE + 2.6, -71.2);
-  const arch = new T.PointLight(0xffb76b, 28, 8);
-  arch.position.set(0.08, RISE + 2.73, -91.34);
-  scene.add(ambient, sun, sun.target, fill, fire, lantern, end, arch);
-
+  const light = mountainLight(scene, low);
   return {
-    update(t: number, distance: number, rain = 1) {
+    wet,
+    update(t: number, distance: number, rain = 1, skyLight = 0) {
       damp(t, rain);
       paving(t, rain);
-      const d = Math.round(distance * 5) / 5;
-      sun.position.set(8, 11 + height(d), -d - 6);
-      sun.target.position.set(0, height(d), -d);
-      fire.intensity = 11 + 0.45 * Math.sin(14 * t) + 0.37 * Math.sin(20 * t);
+      light(t, distance, skyLight);
     }
   };
 }

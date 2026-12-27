@@ -1,76 +1,112 @@
 import * as T from 'three';
 
 import { flagTexture } from './emblem';
-import { V, random } from './stone';
+import { V, random, type StoneMaps } from './stone';
 import { clamp, RISE } from './crossing';
 
-/** Wet stone darkens, catches the bright sky and carries trickles over the lip. */
-export function wetStone(material: T.MeshStandardMaterial) {
+import { wetReflection, type WetView } from './reflection';
+
+const raindrops = /* glsl */ `
+  float salt(vec2 p) {
+    vec3 x=fract(p.xyx*vec3(.1031,.11369,.13787));
+    x+=dot(x,x.yzx+19.19);
+    return fract((x.x+x.y)*x.z);
+  }
+  // Sample concentric waves in metres. The outer front dies out before
+  // it reaches a cell edge, without a grid of synchronised white circles.
+  vec2 ring(vec2 point,float t) {
+    vec2 cell=floor(point);
+    float h=salt(cell);
+    float life=fract(t*(1.13+h*.73)+19.3*h);
+    vec2 v=fract(point)-.5-.37*(vec2(h,fract(h*68.))-.5);
+    float r=length(v)+.0001;
+    float band=r-sqrt(life)*(.29+.24*fract(h*43.));
+    float damp=exp(-abs(band)*52.)*(1.-life)*smoothstep(.0,.041,life)*(1.-smoothstep(.15,.31,r));
+    return (v/r)*sin(121.*band)*damp;
+  }
+`;
+
+/** The stone is porous, with reflecting pools on the cap and water
+ * flowing down its vertical face. Work in metres so the seams line up. */
+export function wetStone(material: T.MeshStandardMaterial, mirror: WetView, maps: StoneMaps) {
   const clock = { value: 0 };
   const rain = { value: 1 };
   material.customProgramCacheKey = () => 'slate-runoff';
   material.onBeforeCompile = shader => {
-    shader.uniforms.wetTime = clock;
-    shader.uniforms.downpour = rain;
+    Object.assign(shader.uniforms, mirror, maps, { wetTime: clock, downpour: rain });
     shader.vertexShader =
-      'varying vec3 cap;\n' +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ncap=position;');
+      'varying vec3 cap; varying vec2 ends; attribute vec2 slab;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ncap=position;ends=slab;');
     shader.fragmentShader =
+      wetReflection +
+      raindrops +
       `
       varying vec3 cap;
+      varying vec2 ends;
+      uniform sampler2D erosion, fissures;
       uniform float wetTime,downpour;
-      float seed(vec2 p) {
-        vec3 x=fract(p.xyx*vec3(.1031,.11369,.13787));
-        x+=dot(x,x.yzx+19.19);
-        return fract((x.x+x.y)*x.z);
-      }
-      vec2 ring(vec2 point,float t) {
-        vec2 cell=floor(point);
-        float h=seed(cell);
-        float life=fract(t*(1.38+h*.61)+19.3*h);
-        vec2 v=fract(point)-.5-.43*(vec2(h,fract(h*68.))-.5);
-        float r=length(v)+.0001;
-        float band=r-life*.35;
-        return (v/r)*sin(75.*band)*exp(-abs(band)*26.)*(1.-life)*smoothstep(.0,.11,life)*(1.-smoothstep(.24,.32,r));
-      }
-      ` +
+    ` +
       shader.fragmentShader
         .replace(
           '#include <roughnessmap_fragment>',
           `
-      #include <roughnessmap_fragment>
-      float up=1.-smoothstep(.0,.008,-cap.y-.05*cap.z);
-      vec2 p=cap.xz;
-      float depth=length(vViewPosition);
-      float close=1.-smoothstep(2.,8.,depth);
-      vec2 grain=texture2D(normalMap,vNormalMapUv*.48).rg-.5;
-      float film=smoothstep(-.05,.19,.105+grain.x*1.65+grain.y*1.8);
-      float edge=1.-smoothstep(.198,.231,abs(cap.x));
-      float runoff=texture2D(normalMap,vec2(cap.z*2.4,cap.y*.41+wetTime*.32)).g;
-      float bead=smoothstep(.535,.60,runoff+grain.x*.4)*(1.-up);
-      float pool=mix(bead,film,up)*(.69+.31*downpour);
-      roughnessFactor=mix(.46,.124,pool);
-      diffuseColor.rgb*=vec3(.67,.74,.86)*(1.-.19*pool)*(.78+.22*edge);
-      vec2 ripple=(ring(p*4.3,wetTime)+ring(p*6.2+.3,wetTime+.27))*.33*up*close*downpour;
+        #include <roughnessmap_fragment>
+        float up=1.-smoothstep(.0,.007,-cap.y-.05*cap.z);
+        vec2 p=cap.xz;
+        float eyeDistance=length(vViewPosition);
+        float nearby=1.-smoothstep(2.,10.,eyeDistance);
+        vec2 grain=texture2D(normalMap,vNormalMapUv*.65).rg-.5;
+        float mineral=texture2D(map,vMapUv*1.67).g;
+        float mass=texture2D(map,p*vec2(1.36,.69)).g;
+        float loss=texture2D(normalMap,p*vec2(.51,.44)).g-.5;
+        vec2 uvWeather=mix(vec2(cap.z,cap.y),p,up);
+        vec3 scale=texture2D(erosion,uvWeather*vec2(.74,.59)+vMapUv*.1).rgb;
+        float vein=texture2D(fissures,uvWeather*vec2(.496,.69)+scale.gb*.029).g;
+        float seam=ends.y-abs(ends.x);
+        float scrape=texture2D(map,vec2(cap.x+cap.z*.23,cap.z)*3.8).g;
+        float corner=smoothstep(-.005,.033,seam+.043*(scale.g-.53)+grain.x*.045);
+        float cut=1.-smoothstep(.088,.15,vein);
+        float edge=1.-smoothstep(.194,.241,abs(cap.x)+(.148-scrape)*.096+grain.y*.05);
+        float film=smoothstep(-.085,.122,.211-mass*.65-mineral*.26+grain.x*.26+.123*loss-vein*.373+(scale.r-.51)*.446);
+        film*=.11+.89*edge*corner;
+        float rainway=texture2D(normalMap,vec2(cap.z*1.19,cap.y*.18+wetTime*.11)).g-.5;
+        float narrowFlow=texture2D(map,vec2(cap.z*1.84+rainway*.061,cap.y*.22+wetTime*.081)).g;
+        float side=texture2D(erosion,vec2(cap.z*2.21+.019*scale.x,cap.y*.41+wetTime*.32)).g;
+        float bead=smoothstep(.227,.324,narrowFlow+.26*grain.x+(side-.5)*.44)*(1.-up);
+        float pool=mix(bead,film,up)*(.47+.53*downpour);
+        vec2 surface=p+grain*.014;
+        vec2 ripple=(ring(surface*7.38,wetTime)+ring(surface.yx*6.04+.38,wetTime+.27).yx)*.28*up*nearby*downpour;
+        ripple*=.14+.86*pool;
+        float grainLight=clamp((mineral-.21)*1.3,-.18,.17);
+        diffuseColor.rgb*=vec3(.65,.724,.832)*(1.16+grainLight-.43*pool)*(.96+.04*edge);
+        diffuseColor.rgb*=clamp(1.+(vein-.161)*2.8+(scale.b-.5)*.31-.34*cut,.39,1.36);
+        diffuseColor.rgb*=.85+.15*corner;
+        roughnessFactor=mix(.62,.147,pool);
       `
         )
         .replace(
           '#include <normal_fragment_maps>',
           `
-      vec3 smoothCap=normal;
-      #include <normal_fragment_maps>
-      normal=normalize(mix(normal,smoothCap,pool*up*.75)+mat3(viewMatrix)*vec3(ripple.x,bead*.089,ripple.y+bead*.1));
+        vec3 smoothCap=normal;
+        #include <normal_fragment_maps>
+        normal=normalize(mix(normal,smoothCap,pool*up*.69)+mat3(viewMatrix)*vec3(ripple.x,bead*rainway*2.,ripple.y+bead*.06));
       `
         )
         .replace(
           '#include <opaque_fragment>',
           `
-      vec3 dir=normalize(vViewPosition);
-      float fres=pow(1.-clamp(dot(dir,normal),0.,1.),4.);
-      float gloss=pow(max(dot(reflect(-dir,normal),normalize(mat3(viewMatrix)*vec3(.1,.22,-1.))),0.),28.);
-      outgoingLight+=vec3(.51,.65,.83)*(.022+pool*.16)*fres+vec3(.73,.81,.96)*gloss*(.025+.145*pool);
-      outgoingLight+=vec3(.5,.71,.92)*(abs(ripple.x)+abs(ripple.y))*.34;
-      #include <opaque_fragment>
+        vec3 dir=normalize(vViewPosition);
+        float fres=pow(1.-clamp(dot(dir,normal),0.,1.),3.);
+        vec2 bend=grain*vec2(.071,.163)+vec2(loss*.049,loss*.073)+ripple*.15;
+        vec3 light=reflectedColor(cap,bend,vec3(.38,.49,.593)*(.28+.72*fres));
+        float strength=(.039+.425*fres)*(.12+.88*pool)*up;
+        outgoingLight=mix(outgoingLight,light,strength);
+        outgoingLight+=vec3(.55,.73,.84)*(.016+pool*.052)*fres;
+        outgoingLight+=vec3(.61,.76,.95)*(.045+.068*pool)*(1.-edge)*up*(.75+2.*grainLight);
+        outgoingLight+=vec3(.67,.79,.92)*max(0.,dot(ripple,vec2(-.515,.82)))*(.38+fres);
+        outgoingLight+=vec3(.72,.79,.92)*max(0.,rainway+.16*side)*bead*.19;
+        outgoingLight+=vec3(.77,.85,.98)*(.031+.125*pool)*up*(1.-corner)*smoothstep(.003,.011,seam);
+        #include <opaque_fragment>
       `
         );
   };
@@ -80,41 +116,66 @@ export function wetStone(material: T.MeshStandardMaterial) {
   };
 }
 
-/** Wet patches stay in the joints of the two landings. */
-export function wetPaving(material: T.MeshStandardMaterial) {
+/** Broken reflections collect in the lower parts of the cobbled landings. */
+export function wetPaving(material: T.MeshStandardMaterial, mirror: WetView) {
   const elapsed = { value: 0 };
   const water = { value: 1 };
   material.customProgramCacheKey = () => 'wet-paving';
   material.onBeforeCompile = shader => {
-    shader.uniforms.elapsed = elapsed;
-    shader.uniforms.water = water;
+    Object.assign(shader.uniforms, mirror, { elapsed, water });
+    shader.vertexShader =
+      'varying vec3 court;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ncourt=position;');
     shader.fragmentShader =
-      'uniform float elapsed, water;\n' +
+      wetReflection +
+      raindrops +
+      `
+      uniform float elapsed, water;
+      varying vec3 court;
+    ` +
       shader.fragmentShader
         .replace(
           '#include <roughnessmap_fragment>',
           `
-        #include <roughnessmap_fragment>
-        float seams=1.-smoothstep(.065,.34,dot(diffuseColor.rgb,vec3(.3,.54,.16)));
-        float puddles=smoothstep(.24,.43,texture2D(map,vMapUv*.32).g+.12*seams);
-        float wetness=water*(.34+.49*puddles+.13*seams);
-        diffuseColor.rgb*=1.-.47*wetness;
-        roughnessFactor=mix(.63,.19,wetness);
-      `
+          #include <roughnessmap_fragment>
+          float seams=1.-smoothstep(.071,.285,dot(diffuseColor.rgb,vec3(.3,.54,.16)));
+          float land=texture2D(map,court.xz*vec2(.086,.162)).g;
+          vec2 grout=texture2D(normalMap,vNormalMapUv).rg-.5;
+          vec2 swell=texture2D(normalMap,court.xz*.105+grout*.014).rg-.5;
+          float level=.285-land+.127*seams-.12*length(grout);
+          float puddle=smoothstep(.018,.174,level);
+          float wetness=water*(.28+.57*puddle+.12*seams);
+          diffuseColor.rgb*=vec3(.75,.804,.844)*(.98-.53*wetness);
+          roughnessFactor=mix(.71,.246,wetness);
+        `
         )
         .replace(
           '#include <normal_fragment_maps>',
           `
-        vec3 planeN=normal;
-        #include <normal_fragment_maps>
-        float rip=texture2D(normalMap,vNormalMapUv*2.8+vec2(.025,-.116)*elapsed).g-.5;
-        normal=normalize(mix(normal,planeN,.46*wetness)+vec3(rip*.11*wetness,0.,0.));
-      `
+          vec3 planeN=normal;
+          #include <normal_fragment_maps>
+          vec2 front=ring(court.xz*4.4+grout*.03,elapsed)*water*(1.-smoothstep(2.,12.,length(vViewPosition)));
+          normal=normalize(mix(normal,planeN,.79*wetness)+mat3(viewMatrix)*vec3(front.x,0.,front.y)*.105);
+        `
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `
+          vec3 dir=normalize(vViewPosition);
+          float fres=pow(1.-clamp(dot(dir,planeN),0.,1.),2.64);
+          vec2 bend = (swell*vec2(.034,.075)+grout*vec2(.076,.14))*(1.3-.77*wetness) + .018*front;
+          vec3 sky=vec3(.31,.41,.52)*(.28+.72*fres);
+          vec3 light=reflectedColor(court,bend,sky);
+          float spec=(.033+.556*fres)*wetness*wetness;
+          outgoingLight=mix(outgoingLight,light,spec);
+          outgoingLight+=vec3(.64,.77,.92)*max(0.,dot(front,vec2(-.58,.69)))*.139*wetness;
+          #include <opaque_fragment>
+        `
         );
   };
   return (t: number, rain: number) => {
     elapsed.value = t;
-    water.value = 0.25 + 0.75 * rain;
+    water.value = 0.34 + 0.66 * rain;
   };
 }
 
@@ -186,6 +247,7 @@ function banners(scene: T.Scene) {
     mesh.position.set(x, y, z);
     mesh.frustumCulled = false;
     scene.add(mesh);
+    mesh.userData.reflect = true;
     standards.push({ g, w, h, seed: x, fixed });
   };
   for (const side of [-1, 1]) {

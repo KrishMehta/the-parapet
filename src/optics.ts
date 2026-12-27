@@ -1,5 +1,7 @@
 import * as T from 'three';
 
+import type { wetView } from './reflection';
+
 export type Exposure = {
   time: number;
   distance: number;
@@ -171,7 +173,13 @@ function pass(fragmentShader: string, uniforms: Record<string, T.IUniform>, defi
   });
 }
 
-export function photography(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.PerspectiveCamera, low: boolean) {
+export function photography(
+  renderer: T.WebGLRenderer,
+  scene: T.Scene,
+  camera: T.PerspectiveCamera,
+  low: boolean,
+  wet?: ReturnType<typeof wetView>
+) {
   const gl = renderer.getContext() as WebGL2RenderingContext;
   const hdr =
     renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
@@ -270,6 +278,7 @@ export function photography(renderer: T.WebGLRenderer, scene: T.Scene, camera: T
       renderer.render(scene, camera);
       return;
     }
+    wet?.draw(renderer, camera, frame.distance);
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
     if (ao) {

@@ -1,17 +1,6 @@
-import {
-  Box3,
-  Color,
-  FogExp2,
-  Frustum,
-  Group,
-  Matrix4,
-  Mesh,
-  RepeatWrapping,
-  type PerspectiveCamera,
-  type Scene
-} from 'three';
+import { Box3, Color, FogExp2, Frustum, Group, Matrix4, Mesh, type PerspectiveCamera, type Scene } from 'three';
 
-import { loadTexture } from '../texture';
+import { loadTexture, tiled } from '../texture';
 import { academy } from './academy';
 import { alpineRange, asset, sky } from './atmosphere';
 import { course, escarpment } from './course';
@@ -24,12 +13,7 @@ export async function createValley(scene: Scene, low: boolean) {
   const group = new Group();
   group.name = 'Southern ridge and ravine';
   const weather = { weatherTime: { value: 0 }, wind: { value: 0 }, drift: { value: 0 } };
-  const repeat = async (name: string) => {
-    const texture = await loadTexture(asset(name));
-    texture.wrapS = texture.wrapT = RepeatWrapping;
-    texture.anisotropy = 2;
-    return texture;
-  };
+  const repeat = (name: string) => tiled(asset(name));
   const stone = repeat('cliff.webp');
   const [clouds, flow, cliff, strata, firs, peaks, { wards, stonework }] = await Promise.all([
     loadTexture(asset(low ? 'cirrus-low.webp' : 'cirrus.webp')),
@@ -42,8 +26,13 @@ export async function createValley(scene: Scene, low: boolean) {
   ]);
   const { land, rock } = relief(weather, low, flow, cliff, strata, firs);
   const training = course(weather, cliff, stonework);
+  const vault = sky(weather, clouds, flow);
+  vault.userData.reflect = true;
+  wards.traverse(node => {
+    if (node instanceof Mesh) node.userData.reflect = true;
+  });
   group.add(
-    sky(weather, clouds, flow),
+    vault,
     ...peaks,
     wards,
     land,

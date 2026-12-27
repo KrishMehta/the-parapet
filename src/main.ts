@@ -98,7 +98,7 @@ async function start() {
   const weather = storm(scene, low);
   const contact = contacts(scene);
   reflections(renderer, scene);
-  const lens = photography(renderer, scene, camera, low);
+  const lens = photography(renderer, scene, camera, low, course.wet);
   T.DefaultLoadingManager.onProgress = () => {};
   progress.value = 0.92;
 
@@ -364,7 +364,7 @@ async function start() {
     }
     course.update(clock, distance, rain);
     weather(clock, dt, wind, warning, rain, prefs.reduced);
-    setRiderRain(rain);
+    setRiderRain(rain, prefs.reduced ? 0 : clock);
     valley.update(clock, camera, wind);
     contact(troupe ? [hero, ...troupe.cast] : [hero]);
     sound.update(dt, {

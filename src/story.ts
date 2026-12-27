@@ -1,6 +1,7 @@
 import * as T from 'three';
 
 import { clamp, smooth, height, hand, GRADE, JACK_START, LENGTH, RISE, START, mix, type Crossing } from './crossing';
+import { reflectRider } from './reflection';
 import { createRider, pullPose, type Rider, type RiderPose } from './rider';
 import { LANDING_OFFSET, type View, type Look } from './camera';
 import type { SoundEvent } from './audio';
@@ -115,6 +116,7 @@ export async function company(scene: T.Scene, low: boolean) {
   ]);
   const cast = [rhi, xaden, jack, candidate, scribe, first, second];
   for (const r of cast) scene.add(r.group);
+  if (!low) reflectRider(rhi.group);
   const hide = () => {
     for (const r of cast) r.group.visible = false;
   };
