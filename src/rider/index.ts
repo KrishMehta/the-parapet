@@ -9,6 +9,7 @@ import { Motion } from './motion';
 import { rucksack } from './pack';
 import { presets, type RiderPose } from './pose';
 import { createTailoring } from './proportions';
+import { silhouette } from './silhouette';
 import { cornea, skin, trainingKit } from './surface';
 
 export { presets, type RiderPose, type RiderState, type Contact } from './pose';
@@ -119,7 +120,10 @@ function asset(name: string): Promise<THREE.Group> {
   return promise;
 }
 
-export async function createRider(preset = 0, background = false, inverseBoots = false, officer = false): Promise<Rider> {
+type Dress = { background?: boolean; inverseBoots?: boolean; officer?: boolean; shadows?: boolean };
+
+export async function createRider(preset = 0, dress: Dress = {}): Promise<Rider> {
+  const { background = false, inverseBoots = false, officer = false, shadows = !background } = dress;
   const index = Number.isInteger(preset) && presets[preset] ? preset : 0;
   const lod = background ? '-low' : '';
   const [uniform, head] = await Promise.all([
@@ -166,6 +170,11 @@ export async function createRider(preset = 0, background = false, inverseBoots =
   trainingKit(viewMaterial, firstPerson, presets[index].body === 'm', bearing);
   primary.material = kit.material = viewMaterial;
   const gear = fitGear(group, primary, kit, inverseBoots, officer);
+  const shadow = shadows ? silhouette(
+    primary, kit, group.getObjectByName('Face') as THREE.SkinnedMesh,
+    group.getObjectByName('Hair') as THREE.SkinnedMesh, gear.bootCount
+  ) : undefined;
+  if (shadow) group.add(shadow);
   const pack = officer ? undefined : rucksack(viewMaterial, background, presets[index].body === 'm');
   if (pack) group.getObjectByName('Chest')!.add(pack.mesh);
   const motion = new Motion(group, skeleton, parts, index);
@@ -190,13 +199,15 @@ export async function createRider(preset = 0, background = false, inverseBoots =
       for (const part of parts) {
         if (part !== primary && part !== kit) part.visible = !first;
       }
-      if (pack) pack.mesh.visible = !first;
+      pack?.view(first);
       gear.view(first);
     },
     dispose() {
       group.removeFromParent();
       skeleton.dispose();
       gear.dispose();
+      shadow?.geometry.dispose();
+      shadow?.material.dispose();
       viewMaterial.dispose();
       tailoring.dispose();
       releaseHead();

@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { clamp } from './recovery';
+import { silhouetteLayer } from './silhouette';
 
 // The two reusable meshes each use one draw and the same leather atlas as
 // the fitted uniform. Measurements below are relative to the chest bone.
@@ -220,6 +221,10 @@ export function rucksack(material: MeshStandardMaterial, low: boolean, broad: bo
   } else harness.scale.y = .978;
   return {
     mesh,
+    view(first: boolean) {
+      bag.layers.set(first ? silhouetteLayer : 0);
+      harness.visible = !first;
+    },
     update(sway: number) {
       const load = clamp(sway, -1, 1);
       bag.position.x = .018 * load;

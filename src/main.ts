@@ -92,7 +92,7 @@ async function start() {
   const [valley, course, initial] = await Promise.all([
     createValley(scene, low),
     createCourse(scene, low),
-    createRider(heroId)
+    createRider(heroId, { shadows: !low })
   ]);
   let hero = initial;
   scene.add(hero.group);
@@ -175,7 +175,7 @@ async function start() {
       try {
         if (mode === 'story' && !troupe) await assemble();
         if (heroId !== id) {
-          const next = await createRider(id);
+          const next = await createRider(id, { shadows: !low });
           hero.dispose();
           hero = next;
           heroId = id;

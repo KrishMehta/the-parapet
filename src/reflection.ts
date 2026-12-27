@@ -9,7 +9,7 @@ const LANDING = 2;
 // of the cast, the first-person head cutaway and all submerged objects.
 export function reflectRider(group: T.Group) {
   group.traverse(node => {
-    if (node instanceof T.Mesh) node.layers.enable(LANDING);
+    if (node instanceof T.Mesh && node.layers.isEnabled(0)) node.layers.enable(LANDING);
   });
 }
 

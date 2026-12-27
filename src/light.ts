@@ -1,6 +1,7 @@
 import * as T from 'three';
 
 import { RISE, height } from './crossing';
+import { silhouetteLayer } from './rider/silhouette';
 import { V } from './stone';
 
 export const lightVector = V(0.49, 0.52, -0.76).normalize();
@@ -111,6 +112,7 @@ export function mountainLight(scene: T.Scene, low: boolean) {
   const right = V(0, 1, 0).cross(lightVector).normalize();
   const up = lightVector.clone().cross(right);
   sun.castShadow = !low;
+  sun.shadow.camera.layers.enable(silhouetteLayer);
   sun.shadow.mapSize.set(1536, 1536);
   Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 34 });
   sun.shadow.normalBias = 0.008;

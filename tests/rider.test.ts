@@ -13,12 +13,13 @@ import { fitGear } from '../src/rider/gear';
 import { Motion } from '../src/rider/motion';
 import { createTailoring } from '../src/rider/proportions';
 import { pullPose } from '../src/rider/recovery';
+import { presets } from '../src/rider/pose';
+import { silhouette, silhouetteLayer } from '../src/rider/silhouette';
 
 const sides = [-1, 1];
 const v = new Vector3();
 
-async function mannequin(cut: string) {
-  const index = cut === 'm' ? 2 : 0;
+async function geometryOnly(name: string) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   loader.register(parser => ({
     name: 'GeometryOnly',
@@ -26,8 +27,14 @@ async function mannequin(cut: string) {
       parser.json.materials = parser.json.materials.map(({ name }: { name: string }) => ({ name }));
     }
   }));
-  const file = readFileSync('public/rider/uniform-' + cut + '.glb');
+  const file = readFileSync('public/rider/' + name + '.glb');
   const { scene } = await loader.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '');
+  return scene;
+}
+
+async function mannequin(cut: string) {
+  const index = cut === 'm' ? 2 : 0;
+  const scene = await geometryOnly('uniform-' + cut);
   const skin = scene.getObjectByName('Uniform') as SkinnedMesh;
   skin.geometry = createTailoring(index).fit(skin);
   const motion = new Motion(scene, skin.skeleton, [skin], index);
@@ -250,3 +257,48 @@ for (const cut of ['f', 'm']) {
     }
   });
 }
+
+test('Every rider casts a complete shadow in either view and releases the traded boot', async () => {
+  for (const [index, rider] of presets.entries()) {
+    const scene = await geometryOnly('uniform-' + rider.body);
+    const head = await geometryOnly('head-' + index);
+    const body = scene.getObjectByName('Uniform') as SkinnedMesh;
+    const kit = scene.getObjectByName('Kit' + index) as SkinnedMesh;
+    const face = head.getObjectByName('Face') as SkinnedMesh;
+    const hair = head.getObjectByName('Hair') as SkinnedMesh;
+    const cut = createTailoring(index);
+    body.geometry = cut.fit(body);
+    kit.geometry = cut.fit(kit);
+    const gear = fitGear(scene, body, kit, false, false);
+    const shadow = silhouette(body, kit, face, hair, gear.bootCount);
+    assert.ok(shadow.castShadow && shadow.layers.isEnabled(silhouetteLayer));
+    assert.ok(!shadow.layers.isEnabled(0) && !shadow.layers.isEnabled(1) && !shadow.layers.isEnabled(2));
+    const { geometry } = shadow;
+    assert.equal(shadow.skeleton, body.skeleton);
+    geometry.computeBoundingBox();
+    assert.ok(geometry.boundingBox!.max.y > 1.69 && geometry.boundingBox!.min.y < .01);
+    const detailed = [body, kit, face, hair].reduce((n,m) => n + m.geometry.index!.count, 0);
+    assert.ok(geometry.index!.count < detailed * .4);
+    const { skinIndex, skinWeight } = geometry.attributes;
+    for (let i = 0; i < skinIndex.count; i += 9) {
+      let sum = 0;
+      for (let j = 0; j < 4; j++) {
+        assert.ok(skinIndex.getComponent(i, j) < body.skeleton.bones.length);
+        sum += skinWeight.getComponent(i, j);
+      }
+      assert.ok(Math.abs(sum - 1) < .01);
+    }
+    for (const first of [true, false]) {
+      gear.view(first);
+      for (const exchange of [0, .5, 1]) {
+        gear.exchange(exchange);
+        Reflect.apply(shadow.onBeforeShadow, shadow, []);
+        assert.equal(geometry.drawRange.start > 0, exchange === .5);
+      }
+    }
+    gear.dispose();
+    cut.dispose();
+    shadow.geometry.dispose();
+    shadow.material.dispose();
+  }
+});

@@ -123,6 +123,7 @@ function bootProp(mesh: SkinnedMesh, triangles: number[], brown: boolean) {
   }
   const body = new Mesh(geometry, mesh.material);
   body.matrixAutoUpdate = false;
+  body.castShadow = body.receiveShadow = true;
   return { body, dispose() { geometry.dispose(); } };
 }
 
@@ -162,6 +163,7 @@ function stocking(group: Group, wool: Material | Material[]) {
   }
   toe.computeVertexNormals();
   const shin = knit(leg, true), foot = knit(toe, false);
+  shin.castShadow = foot.castShadow = shin.receiveShadow = foot.receiveShadow = true;
   group.getObjectByName('CalfL')!.add(shin);
   group.getObjectByName('BootL')!.add(foot);
   return {
@@ -205,6 +207,7 @@ export function fitGear(group: Group, primary: SkinnedMesh, kit: SkinnedMesh, in
   }
   reveal();
   return {
+    bootCount: uniform.boot.length,
     view(value: boolean) {
       first = value;
       reveal();

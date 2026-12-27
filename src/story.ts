@@ -106,13 +106,13 @@ function takeStep(camera: T.PerspectiveCamera, yaw: number, pitch: number, fov: 
 
 export async function company(scene: T.Scene, low: boolean) {
   const [rhi, xaden, jack, candidate, scribe, first, second] = await Promise.all([
-    createRider(1, low, true),
-    createRider(8, low, false, true),
-    createRider(4, true),
-    createRider(10, true),
-    createRider(7, true, false, true),
-    createRider(3, true),
-    createRider(6, true)
+    createRider(1, { background: low, inverseBoots: true }),
+    createRider(8, { background: low, officer: true }),
+    createRider(4, { background: true }),
+    createRider(10, { background: true }),
+    createRider(7, { background: true, officer: true }),
+    createRider(3, { background: true }),
+    createRider(6, { background: true })
   ]);
   const cast = [rhi, xaden, jack, candidate, scribe, first, second];
   for (const r of cast) scene.add(r.group);
