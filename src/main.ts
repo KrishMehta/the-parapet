@@ -353,15 +353,18 @@ async function start() {
       if (sim.time >= JACK_START) jack = sim.jackGap;
       hud.play(sim, input.device, prefs, input.values);
     } else if (stage === 'arrival') {
-      distance = arrival(hero, camera, prefs.view, sim, timer, dt, prefs.reduced, input.look);
+      const steps = arrival(hero, camera, prefs.view, sim, timer, dt, prefs.reduced, input.look);
+      distance = steps.d;
+      speed = steps.speed;
+      if (steps.land) {
+        const { boot, contact, age } = steps.land;
+        sound.play(boot);
+        if (!prefs.reduced) course.marks.land(boot, contact, speed, clock - age);
+      }
       troupe?.play(sim, dt, wait, Math.max(timer, 0.001), camera, prefs.view);
       exposure = 1 - 0.94 * smooth(timer / 1.32);
       rain = 0.31 + 0.69 * exposure;
       wind = sim.wind * exposure;
-      if (previous < 0.7 && timer >= 0.7) sound.play('left');
-      if (previous < 1.16 && timer >= 1.16) sound.play('right');
-      if (previous < 1.72 && timer >= 1.72) sound.play('left');
-      if (previous < 2.32 && timer >= 2.32) sound.play('right');
       hud.cinema(timer, input.device, prefs, false, sim.mode === 'story');
     }
     const sky =

@@ -1,4 +1,4 @@
-import { clamp, height, LENGTH, START, mix, smooth } from './crossing';
+import { type Crossing, clamp, height, LENGTH, START, mix, smooth } from './crossing';
 import type { Contact } from './rider/pose';
 
 type Mark = { x: number; d: number; yaw: number };
@@ -126,3 +126,32 @@ export const pursueStep = (u: number) =>
     y: 0,
     z: (side < 0 ? 4 : 5) * jackStride
   }));
+
+const strides = 10;
+const entry = (t: number) => 1 - (1 - clamp(t / 3.5)) ** 1.54;
+const seconds = (progress: number) => 3.5 * (1 - (1 - progress) ** (1 / 1.54));
+
+/** Keep the last simulated stance through the gate. The footfall, spray and
+ * sound use the same contact, even if a frame spans the instant of landing. */
+export function courtyardSteps(sim: Pick<Crossing, 'feet' | 'x'>, t: number, previous: number) {
+  const progress = entry(t);
+  const enter = (u: number) => ({
+    x: sim.x * (1 - u),
+    d: LENGTH + 4.12 * u,
+    yaw: 0.38 * smooth((seconds(u) - 1.12) / (2.45 - 1.12))
+  });
+  const start = sim.feet.leftPlanted ? 1 : -1;
+  const feet = paces(progress, strides, enter, start, side => (side < 0 ? sim.feet.left : sim.feet.right));
+  const count = Math.floor(strides * progress);
+  const boot = (count % 2 === 1) === sim.feet.leftPlanted ? 'right' : 'left';
+  const contact = boot === 'right' ? feet.rightFoot : feet.leftFoot;
+  return {
+    ...enter(progress),
+    feet,
+    speed: 1.82 * (1 - clamp(t / 3.5)) ** 0.54,
+    land:
+      count > Math.floor(strides * entry(previous))
+        ? ({ boot, contact, age: t - seconds(count / strides) } as const)
+        : undefined
+  };
+}

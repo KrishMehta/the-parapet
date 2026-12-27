@@ -15,7 +15,8 @@ import {
   jackJoin,
   jackStride,
   pursue,
-  pursueStep
+  pursueStep,
+  courtyardSteps
 } from './footwork';
 import { reflectRider } from './reflection';
 import { createRider, pullPose, type Rider, type RiderPose } from './rider';
@@ -27,28 +28,31 @@ export const ENDING = 7.2;
 const ease = (t: number, a: number, b: number) => smooth((t - a) / (b - a));
 
 export const introCues: [number, SoundEvent][] = [
+  [0.03, 'left'],
   [0.08, 'bell'],
-  [0.13, 'left'],
-  [0.43, 'right'],
-  [0.76, 'left'],
-  [1.1, 'right'],
-  [1.44, 'left'],
-  [1.84, 'right'],
+  [0.275, 'right'],
+  [0.55, 'left'],
+  [0.825, 'right'],
+  [1.1, 'left'],
+  [1.375, 'right'],
+  [1.65, 'left'],
+  [1.925, 'right'],
   [2.09, 'thunder'],
+  [2.2, 'left'],
   [3.41, 'exchange'],
   [5.52, 'exchange'],
-  [6.97, 'left'],
-  [7.37, 'right'],
-  [7.78, 'left'],
-  [8.21, 'right'],
+  [7.045, 'right'],
+  [7.48, 'left'],
+  [7.915, 'right'],
+  [8.35, 'left'],
   [9.83, 'thunder'],
   [10.86, 'slip'],
   [11.31, 'catch'],
   [12.34, 'fall'],
-  [13.33, 'left'],
-  [13.84, 'right'],
-  [14.4, 'left'],
-  [14.94, 'right']
+  [13.8175, 'right'],
+  [14.425, 'left'],
+  [15.0325, 'right'],
+  [15.64, 'left']
 ];
 
 export function introLine(time: number) {
@@ -78,15 +82,15 @@ function actor(r: Rider, dt: number, x: number, d: number, yaw: number, pose: Ri
 
 function climbing(t: number) {
   // Six final risers and a level pace onto the landing. Keep the sole under the planted ankle.
-  const step = t / 0.277;
+  const step = t / 0.275;
   const lift = (i: number) => Math.min(0, (i - 5) * 0.166);
   const boot = (left: boolean) => {
     const phase = step + (left ? 0 : 1);
     const stance = Math.floor(phase / 2) * 2 - (left ? 0 : 1);
     const u = clamp((phase % 2) - 1);
-    const z = (i: number) => Math.max(3.5, 6.09 - Math.min(i, 5) * 0.3 - Math.max(0, i - 5) * 0.435);
+    const z = (i: number) => (i <= 5 ? 6.09 - i * 0.3 : i === 6 ? 4.124 : i === 7 ? 3.584 : 3.476);
     return {
-      x: left ? -0.086 : 0.086,
+      x: (left ? -1 : 1) * 0.09,
       y: mix(lift(stance), lift(stance + 2), smooth(u)) + 0.124 * Math.sin(Math.PI * u),
       z: mix(z(stance), z(stance + 2), smooth(u))
     };
@@ -369,24 +373,12 @@ export function arrival(
   still: boolean,
   look: Look
 ) {
-  const walk = 1 - (1 - clamp(t / 3.5)) ** 1.54;
+  const { x, d, yaw, feet, speed, land } = courtyardSteps(sim, t, t - dt);
   const glimpse = ease(t, 3.59, 6.42);
   const greet = ease(t, 1.12, 2.45);
   const threshold = 1 - ease(t, 0, 1.13);
   const crouch = sim.crouch * (1 - ease(t, 0, 0.42));
-  const enter = (u: number) => ({
-    x: sim.x * (1 - u),
-    d: LENGTH + 4.12 * u,
-    yaw: 0.38 * ease(3.5 * (1 - (1 - u) ** (1 / 1.54)), 1.12, 2.45)
-  });
-  const { x, d, yaw } = enter(walk);
-  actor(hero, dt, x, d, yaw, {
-    state: 'move',
-    crouch,
-    slope: Math.atan(GRADE),
-    speed: 1.82 * (1 - clamp(t / 3.5)) ** 0.54,
-    ...paces(walk, 10, enter, sim.feet.leftPlanted ? 1 : -1, side => (side < 0 ? sim.feet.left : sim.feet.right))
-  });
+  actor(hero, dt, x, d, yaw, { state: 'move', crouch, slope: Math.atan(GRADE), speed, ...feet });
   hero.setFirstPerson(view === 'first');
   const spin = look.yaw + (look.back ? Math.PI : 0);
   if (view === 'first') {
@@ -413,7 +405,7 @@ export function arrival(
       CHASE_FOV - (still ? 0 : 12 * glimpse)
     );
   }
-  return d;
+  return { d, speed, land };
 }
 
 export function title(hero: Rider, camera: T.PerspectiveCamera, t: number, dt: number, still: boolean) {

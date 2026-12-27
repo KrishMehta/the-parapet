@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { height } from '../src/crossing';
+import { height, Feet, LENGTH } from '../src/crossing';
 import {
+  courtyardSteps,
   advance,
   court,
   emerge,
@@ -68,4 +69,24 @@ test('The roll call, pursuit and greeting keep the support boot planted through 
       prev = next;
     }
   }
+});
+
+test('Courtyard spray starts on the boot landing, including a final sprint or a slow frame', () => {
+  for (const planted of [true, false])
+    for (const rate of [12, 30, 60, 120]) {
+      const sim = { x: 0.118, feet: new Feet(LENGTH, 0.118) };
+      sim.feet.leftPlanted = planted;
+      const a = courtyardSteps(sim, 0, 0);
+      assert.ok(matches(a.feet.leftFoot, sim.feet.left) && matches(a.feet.rightFoot, sim.feet.right));
+      const marks = [];
+      for (let i = 1; i <= rate * 4; i++) {
+        const { land } = courtyardSteps(sim, i / rate, (i - 1) / rate);
+        if (!land) continue;
+        assert.ok(land.age >= -1e-7 && land.age <= 1 / rate + 1e-7);
+        assert.ok(Math.abs(land.contact.y - height(-land.contact.z)) < 1e-7);
+        assert.equal(land.boot, (marks.length % 2 === 0) === planted ? 'right' : 'left');
+        marks.push(land);
+      }
+      assert.equal(marks.length, 10);
+    }
 });
