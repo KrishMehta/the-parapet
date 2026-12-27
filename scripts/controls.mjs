@@ -31,6 +31,16 @@ async function touch(page, url) {
   await state(page, 'ready');
   assert.match(await page.locator('#prompt').innerText(), /Camera/i);
 
+  // The step-out instructions share space with the stick and Dash on small screens.
+  for (const [width, height] of [[568, 320], [640, 480], [800, 600], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const [stick, text, dash] = await Promise.all(
+      ['#stick', '#task', '#t-dash'].map(selector => page.locator(selector).boundingBox())
+    );
+    assert.ok(stick.x + stick.width < text.x && text.x + text.width < dash.x, 'Prompt clearance at ' + width);
+  }
+
   await walk();
   await advance(page, 1);
   await switchView('third');

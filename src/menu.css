@@ -311,7 +311,7 @@ h1 {
   width: 1.82em;
   height: 1.82em;
   color: #fff5df;
-  filter: drop-shadow(0 1px 3px #0a0908ba);
+  filter: drop-shadow(0 1px 2px #06070bf5) drop-shadow(0 1px 5px #0a0908c4);
 }
 
 .utility.active, .utility:hover { color: var(--lit); transform: scale(1.08); }
