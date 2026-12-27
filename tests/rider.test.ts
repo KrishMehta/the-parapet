@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { SkinnedMesh, Vector3 } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+import { Crossing, GRADE, HALF_WIDTH, STEP, hand, height, resting } from '../src/crossing';
+import { Motion } from '../src/rider/motion';
+import { createTailoring } from '../src/rider/proportions';
+import { pullPose } from '../src/rider/recovery';
+
+const sides = [-1, 1];
+const v = new Vector3();
+
+async function mannequin(cut: string) {
+  const index = cut === 'm' ? 2 : 0;
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  loader.register(parser => ({
+    name: 'GeometryOnly',
+    async beforeRoot() {
+      parser.json.materials = parser.json.materials.map(({ name }: { name: string }) => ({ name }));
+    }
+  }));
+  const file = readFileSync('public/rider/uniform-' + cut + '.glb');
+  const { scene } = await loader.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '');
+  const skin = scene.getObjectByName('Uniform') as SkinnedMesh;
+  skin.geometry = createTailoring(index).fit(skin);
+  const motion = new Motion(scene, skin.skeleton, [skin], index);
+  const { position, skinIndex, skinWeight } = skin.geometry.attributes;
+  const soles: number[][] = [[], []];
+  const palms: number[][] = [[], []];
+  for (let i = 0; i < position.count; i++) {
+    let main = 0;
+    for (let j = 1; j < 4; j++) {
+      if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, main)) main = j;
+    }
+    const bone = skin.skeleton.bones[skinIndex.getComponent(i, main)].name;
+    const side = Number(bone.endsWith('R'));
+    if (/^(Palm|Thumb|Fingers|Tips)/.test(bone)) palms[side].push(i);
+    if (position.getY(i) < .09) soles[side].push(i);
+  }
+
+  // Sample the fitted, fully skinned mesh. Checking only the bone transforms
+  // would miss a shifted cuff or a toe going through the coping on the turn.
+  function gap(vertices: number[]) {
+    let nearest = Infinity;
+    for (const i of vertices) {
+      skin.getVertexPosition(i, v).applyMatrix4(skin.matrixWorld);
+      const a = Math.abs(v.x) - HALF_WIDTH + .007;
+      const b = (v.y - height(-v.z)) / Math.hypot(1, GRADE) + .007;
+      const distance = Math.min(0, Math.max(a, b)) + Math.hypot(Math.max(0, a), Math.max(0, b)) - .007;
+      nearest = Math.min(nearest, distance);
+    }
+    return nearest;
+  }
+  return { scene, motion, soles, palms, gap };
+}
+
+for (const cut of ['f', 'm']) {
+  test('The hands and rolling toe keep purchase during a haul from either edge (' + cut + ')', async () => {
+    const { scene, motion, soles, palms, gap } = await mannequin(cut);
+    for (const side of sides) {
+      const leftHand = hand(side, 15, true), rightHand = hand(side, 15, false);
+      for (let i = 0; i <= 50; i++) {
+        const progress = i / 50;
+        const root = pullPose(side, 15, progress);
+        scene.position.copy(root);
+        scene.rotation.y = root.yaw;
+        motion.update(.03, { state: i ? 'pull' : 'hang', progress, wind: side, pack: side, grip: .26, leftHand, rightHand });
+        scene.updateMatrixWorld(true);
+        const fingers = palms.map(gap);
+        const boots = soles.map(gap);
+        const contact = Math.min(...fingers, ...boots);
+        assert.ok(Math.abs(contact) < .001, 'surface distance ' + contact + ' at ' + progress);
+        if (progress <= .64) assert.ok(Math.max(...fingers) < .001);
+        if (i === 50) assert.ok(Math.max(...boots) < .001);
+      }
+    }
+  });
+
+  test('The planted sole stays fixed through a dash, a brace and a counterstep (' + cut + ')', async () => {
+    const { scene, motion, soles, gap } = await mannequin(cut);
+    const sim = new Crossing('practice');
+    const previous = new Vector3();
+    let count = -1;
+    for (let i = 0; i < 300; i++) {
+      const steer = i > 100 && i < 126 ? -.4 : i > 130 && i < 160 ? .4 : 0;
+      sim.tick({ ...resting(), forward: 1, dash: i < 90, brace: i >= 90 && i < 190, steer });
+      const { distance, feet, speed, crouch, balance } = sim;
+      assert.equal(sim.state, 'walk');
+      scene.position.set(sim.x, height(distance), -distance);
+      motion.update(STEP, {
+        state: 'balance', speed, crouch, balance, phase: feet.phase, slope: Math.atan(GRADE),
+        leftFoot: feet.left, rightFoot: feet.right
+      });
+      scene.updateMatrixWorld(true);
+      const boot = scene.getObjectByName(feet.leftPlanted ? 'BootL' : 'BootR')!;
+      boot.getWorldPosition(v);
+      if (feet.count === count) assert.ok(previous.distanceTo(v) < .0001);
+      assert.ok(Math.hypot(v.x - feet.planted.x, v.z - feet.planted.z) < .0001);
+      previous.copy(v);
+      count = feet.count;
+      const contact = gap(soles[Number(!feet.leftPlanted)]);
+      assert.ok(Math.abs(contact) < .0001, 'stance sole height ' + contact + ' at ' + distance);
+    }
+  });
+}

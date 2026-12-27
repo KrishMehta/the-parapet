@@ -9,6 +9,8 @@ export type RiderState = 'idle' | 'move' | 'balance' | 'hang' | 'pull' | 'fall' 
 
 export interface RiderPose {
   state?: RiderState;
+  /** Keep both original boots until the exchange starts. */
+  untraded?: boolean;
   speed?: number;
   vertical?: number;
   /** Signed load to the rider's right, normalized to [-1, 1]. */

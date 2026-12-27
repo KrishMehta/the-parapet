@@ -90,13 +90,41 @@ export function skin(material: MeshStandardMaterial) {
   };
 }
 
+const rain = { value: 1 };
+
+export function setRiderRain(amount: number) {
+  rain.value = Math.min(1, Math.max(0, amount));
+}
+
+/** Sample droplets in the bind pose so they travel with the skin.
+ * Only a few millimetres of each cell intersect the surface. */
+const droplets = /* glsl */ `
+  uniform float rainfall;
+  varying vec3 woven;
+  vec3 bead(vec3 p) {
+    vec3 cell = fract(floor(p)*vec3(.1031,.103,.0973));
+    cell += dot(cell,cell.yxz+19.19);
+    vec3 seed = fract((cell.xxy+cell.yzz)*cell.zyx);
+    vec3 delta = fract(p)-.5-.47*(seed-.5);
+    float radial = length(delta) / (.132+.115*seed.x);
+    vec2 d = vec2(dFdx(radial), dFdy(radial));
+    float blur = max(.04,length(d));
+    float cover = 1.-smoothstep(1.-blur,1.+blur,radial);
+    vec2 q = d * min(1.,radial) / blur;
+    vec2 glint = (q-vec2(-.32,.37))*vec2(1.05,1.38);
+    float spec = exp2(-9.2*dot(glint,glint));
+    float rim = smoothstep(.46,.88,radial) * (.36-.32*q.y);
+    return vec3(cover,rim,spec)*(1.-smoothstep(.25,1.38,blur));
+  }
+`;
+
 /** Clothes, hands and forearms use one atlas and one draw per garment.
  * Separate their response to the environment in the same material. */
 export function trainingKit(material: MeshStandardMaterial, firstPerson = { value: 0 }) {
   material.customProgramCacheKey = () => 'rider-kit';
   material.onBeforeCompile = shader => {
     shader.uniforms.firstPerson = firstPerson;
-    // A normal eye can see around its own chest with two viewpoints.
+    shader.uniforms.rainfall = rain;
     // Recede the near fabric below a single lens. Both hands and the
     // complete footprint stay in the same world position in either view.
     shader.vertexShader = 'uniform float firstPerson;\nvarying vec3 woven;\n' + shader.vertexShader
@@ -109,7 +137,12 @@ export function trainingKit(material: MeshStandardMaterial, firstPerson = { valu
         #endif
         gl_Position =`
       ));
-    shader.fragmentShader = 'varying vec3 woven;\n' + shader.fragmentShader.replace(
+    shader.fragmentShader = droplets + shader.fragmentShader.replace(
+      '#include <roughnessmap_fragment>', `
+        #include <roughnessmap_fragment>
+        roughnessFactor *= 1. - .196*rainfall;
+      `
+    ).replace(
       '#include <opaque_fragment>',
       `
         vec2 st = vMapUv;
@@ -132,6 +165,13 @@ export function trainingKit(material: MeshStandardMaterial, firstPerson = { valu
                      + totalSpecular*(1.+.91*leather*(.4+wet))
                      + overcast*(.46*wool+leather*(.61+wet));
         outgoingLight = mix(cloth,flesh,uncovered)+totalEmissiveRadiance;
+        float near = 1.-smoothstep(.65,1.96,length(vViewPosition));
+        if (rainfall > .045 && near > 0.) {
+          vec3 water = bead(woven*vec3(132.,106.,132.));
+          float amount = water.x * rainfall * near * (.66+.34*elevation);
+          vec3 highlight = vec3(.73,.84,1.) * (.18*water.y+.51*water.z);
+          outgoingLight = mix(outgoingLight, .62*outgoingLight + highlight, amount);
+        }
         #include <opaque_fragment>
       `
     );

@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
 
+import { GRADE, HALF_WIDTH, height as stoneHeight } from '../crossing';
+
 export const clamp = (x: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
@@ -45,31 +47,30 @@ export function mantle(progress: number) {
   const [height, outside, pitch, turn] = track(lift, progress);
   // Keep the group at foot level again once the feet have purchase.
   const hip = mix(1.098, 0.92, ease(0, 0.2, progress)) - 0.435 * Math.sin(Math.PI * ease(0.18, 1, progress));
-  return { height, outside, pitch, hip, turn: clamp(turn) };
+  return { height, outside: Math.max(-HALF_WIDTH, outside), pitch, hip, turn: clamp(turn) };
 }
 
 export function pullPose(side: number, distance: number, progress: number) {
   const { height, outside, hip, turn } = mantle(progress);
   return {
-    x: side * (0.23 + outside),
-    y: 0.05 * distance + height - hip,
+    x: side * (HALF_WIDTH + outside),
+    y: stoneHeight(distance) + height - hip,
     z: -distance,
     yaw: side * Math.PI / 2 * (1 - turn)
   };
 }
 
+// Tangential distance, ankle height, outward offset and toe pitch.
 const lead = [
-  // time, tangential distance, ankle height, outward offset, toe pitch
   [0, 0.229, -1.429, 0.308, -0.45],
   [0.22, 0.185, -1.218, 0.348, -0.77],
   [0.36, 0.334, -0.798, 0.33, -0.84],
-  [0.48, 0.494, -0.351, 0.3, -1.04],
-  [0.56, 0.551, -0.095, 0.217, -1.13],
-  [0.66, 0.527, 0.218, 0.114, -0.83],
-  [0.74, 0.426, 0.202, -0.095, -0.24],
-  [0.82, 0.279, 0.107, -0.126, 0],
-  [0.9, 0.11, 0.0925, -0.155, 0],
-  [1, 0.04, 0.089, -0.16, 0]
+  [0.46, 0.494, -0.351, 0.3, -1.04],
+  [0.52, 0.544, -0.045, 0.231, -1.13],
+  [0.568, 0.529, 0.211, 0.196, -1.06],
+  [0.615, 0.469, 0.236, 0.085, -0.91],
+  [0.646, 0.426, 0.217, 0.041, -0.84],
+  [1, 0.426, 0.217, 0.041, -0.84]
 ];
 const trail = [
   [0, 0.234, -1.439, 0.315, -0.51],
@@ -79,27 +80,90 @@ const trail = [
   [0.56, 0.179, -0.69, 0.234, -0.95],
   [0.66, 0.216, -0.469, 0.253, -1.13],
   [0.74, 0.266, -0.241, 0.319, -1.23],
-  [0.81, 0.309, 0.198, 0.19, -0.86],
-  [0.86, 0.252, 0.248, -0.025, -0.51],
-  [0.93, 0.111, 0.123, -0.256, -0.08],
-  [1, 0.04, 0.085, -0.3, 0]
+  [0.795, 0.334, 0.173, 0.19, -0.86],
+  [0.837, 0.298, 0.227, -0.098, -0.51],
+  [0.882, 0.103, 0.143, -0.29, -0.15],
+  [0.916, 0, 0.091, -0.3, 0],
+  [1, 0, 0.091, -0.3, 0]
 ];
+const kneeGuide = [
+  [0, 0.36, -1.04, 0.296, 0],
+  [0.45, 0.451, -0.46, 0.241, 0],
+  [0.6, 0.508, -0.165, 0.268, 0],
+  [0.7, 0.494, 0.046, 0.27, 0],
+  [0.752, 0.368, 0.23, 0.37, 0],
+  [0.79, 0.135, 0.24, 0.415, 0],
+  [0.82, -0.124, 0.192, 0.326, 0],
+  [0.85, -0.229, 0.235, 0.023, 0],
+  [0.89, -0.159, 0.354, -0.261, 0],
+  [1, -0.103, 0.51, -0.1, 0]
+];
+const yAxis = new Vector3(0, 1, 0);
+const incline = Math.atan(GRADE);
 
-/** Rotate wall-space trajectories into the rider frame as the hips turn. */
-export function dangling(side: number, edge: number, progress: number, time: number) {
-  const { height, outside, hip, turn } = mantle(progress);
-  const [span, up, out, pitch] = track(side === edge ? lead : trail, progress);
-  const twist = edge * turn * Math.PI / 2;
-  const sway = 1 - ease(0, 0.23, progress);
-  const plant = ease(0.78, 1, progress);
-  const ankle = new Vector3(side * (span + sway * 0.022 * Math.sin(time * 3.6 + side)),
-    up + hip - height, out - outside + sway * 0.051 * Math.cos(time * 3.11 + side));
-  // The leading leg travels along the edge until the heel clears it.
-  const pole = new Vector3(side * (1 - 0.82 * plant), 0.03, -0.07 - 0.93 * plant);
-  ankle.applyAxisAngle(yAxis, twist);
-  ankle.lerp(new Vector3(side * 0.07, 0.0871 - side * 0.002, side * 0.04), ease(0.87, 1, progress));
-  const yaw = edge * (turn - ease(0.51, 0.88, progress)) * Math.PI / 2;
-  return { ankle, pitch: pitch + 0.05 * plant, yaw, pole };
+/** Load-bearing points of one unflexed boot. Both feet share their cut,
+ * but men's and women's soles differ in reach and width. Store the bottom
+ * vertices in the ankle frame so the rolling toe can find the top course. */
+export function footprint(positions: { count: number; getX(i: number): number; getY(i: number): number; getZ(i: number): number }, halfHip: number) {
+  const sole: Vector3[] = [];
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i), y = positions.getY(i);
+    if (y < 0.09 && x > 0) sole.push(new Vector3(x - halfHip, y - 0.093, positions.getZ(i)));
+  }
+  return function support(pitch: number, yaw: number, side: number, distance?: number) {
+    const c = Math.cos(pitch), s = Math.sin(pitch);
+    let ground = 0;
+    if (distance !== undefined) {
+      for (const p of sole) {
+        const bed = stoneHeight(distance - s * p.y - c * p.z);
+        ground = Math.max(ground, bed - c * p.y + s * p.z);
+      }
+      return ground - stoneHeight(distance);
+    }
+    const nx = -side * GRADE * Math.sin(yaw);
+    const ny = c + GRADE * s * Math.cos(yaw);
+    const nz = -s + GRADE * c * Math.cos(yaw);
+    for (const p of sole) ground = Math.max(ground, -(nx * p.x + ny * p.y + nz * p.z));
+    return ground;
+  };
 }
 
-const yAxis = new Vector3(0, 1, 0);
+/** Rotate wall-space trajectories into the rider frame as the hips turn. */
+export function dangling(side: number, edge: number, progress: number, time: number, support: ReturnType<typeof footprint>) {
+  const { height, outside, hip, turn } = mantle(progress);
+  const leading = side === edge;
+  const [span, up, out, lift] = track(leading ? lead : trail, progress);
+  const yawBody = edge * (1 - turn) * Math.PI / 2;
+  const sway = 1 - ease(0, 0.23, progress);
+  const settle = leading ? ease(0.902, 0.991, progress) : ease(0.854, 0.903, progress);
+  const place = leading ? ease(0.55, 0.638, progress) : 0;
+  const roll = ease(0.645, 0.816, progress);
+  const yaw = edge * (1 - ease(leading ? 0.627 : 0.509, 0.817, progress)) * Math.PI / 2;
+  const pitch = mix(lift, mix(-0.843, incline, roll), place) * (1 - settle) + settle * incline;
+  const ankle = new Vector3(edge * (out + HALF_WIDTH + sway * 0.051 * Math.cos(time * 3.11 + side)),
+    up, -edge * side * (span + sway * 0.022 * Math.sin(time * 3.6 + side)));
+  if (leading) {
+    const anchor = 0.192 * Math.cos(pitch) + 0.064 * Math.sin(pitch);
+    const x = edge * 0.116 + anchor * Math.sin(yaw);
+    const z = -0.396 + anchor * Math.cos(yaw);
+    const ground = support(pitch, yaw, side);
+    ankle.lerp(new Vector3(x, ground - z * GRADE, z), place);
+  }
+  ankle.lerp(new Vector3(side * 0.07, 0.0871 - side * 0.002, side * 0.04), settle);
+  if (leading) ankle.y += 0.061 * Math.sin(Math.PI * settle);
+  const rootX = edge * (HALF_WIDTH + outside);
+  ankle.x -= rootX;
+  ankle.y += hip - height;
+  ankle.applyAxisAngle(yAxis, -yawBody);
+  const tuck = ease(0.32, 0.59, progress) * (1 - ease(0.74, 0.9, progress));
+  const pole = new Vector3(side, tuck, -0.095 + 0.84 * ease(0.31, 0.533, progress));
+  pole.applyAxisAngle(yAxis, Math.PI / 2 * edge * turn);
+  pole.lerp(new Vector3(side * 0.235, 0.35, -1), ease(0.654, 0.814, progress));
+  if (!leading) {
+    const [x, y, z] = track(kneeGuide, progress);
+    pole.set(edge * x - rootX, y - height, z).applyAxisAngle(yAxis, -yawBody);
+    pole.x -= side * 0.095;
+  }
+  pole.lerp(new Vector3(side * 0.19, 0, -1), ease(0.89, 1, progress));
+  return { ankle, pitch, yaw: yaw - yawBody, pole };
+}

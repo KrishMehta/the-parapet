@@ -13,6 +13,7 @@ import { cornea, skin, trainingKit } from './surface';
 
 export { presets, type RiderPose, type RiderState, type Contact } from './pose';
 export { pullPose } from './recovery';
+export { setRiderRain } from './surface';
 
 export interface Rider {
   /** Position at the soles. Rotate about Y, with zero facing along -Z. */
@@ -167,7 +168,7 @@ export async function createRider(preset = 0, background = false, inverseBoots =
   function update(dt: number, pose: RiderPose = {}) {
     motion.update(Math.max(0, Math.min(0.1, dt)), pose);
     pack?.update(pose.pack ?? 0);
-    gear.exchange(pose.state === 'exchange' ? (pose.progress ?? 0) : 1);
+    gear.exchange(pose.state === 'exchange' ? (pose.progress ?? 0) : pose.untraded ? 0 : 1);
   }
   update(0);
   return {

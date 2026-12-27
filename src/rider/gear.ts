@@ -1,15 +1,15 @@
 import {
-  BufferGeometry, CatmullRomCurve3, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial,
-  TubeGeometry, Vector3, type SkinnedMesh
+  BufferGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial,
+  SphereGeometry, TorusGeometry, type SkinnedMesh
 } from 'three';
 
-import { exchangeBoot } from './motion';
+import { exchangeBoot, gaiterTilt } from './motion';
 import { ease } from './recovery';
 
 /** Sort the triangles once. A view change then only changes a draw range.
  * Keeping the same skeleton and skin takes the camera out of the pose solve. */
 function split(mesh: SkinnedMesh) {
-  const { position } = mesh.geometry.attributes;
+  const { position, uv } = mesh.geometry.attributes;
   const { index } = mesh.geometry;
   const boot: number[] = [], limbs: number[] = [], body: number[] = [];
   for (let i = 0; i < index!.count; i += 3) {
@@ -19,7 +19,9 @@ function split(mesh: SkinnedMesh) {
     const z = (position.getZ(a) + position.getZ(b) + position.getZ(c)) / 3;
     // Leave the training quiver and twin swords behind on Conscription Day.
     if ((mesh.name === 'Kit2' || mesh.name === 'Kit9') && z > 0.122 && y > 1.045) continue;
-    if (mesh.name === 'Uniform' && x < 0 && y < 0.445) boot.push(a, b, c);
+    const trouser = y > 0.331 && uv.getX(a) > 0.5 && uv.getY(a) > 0.25 && uv.getY(a) < 0.5;
+    const high = Math.max(position.getY(a), position.getY(b), position.getY(c));
+    if (mesh.name === 'Uniform' && x < 0 && !trouser && high < 0.455) boot.push(a, b, c);
     else if (y < 0.887 || Math.abs(x) > 0.245) limbs.push(a, b, c);
     else body.push(a, b, c);
   }
@@ -46,24 +48,47 @@ function bootProp(mesh: SkinnedMesh, triangles: number[]) {
     geometry.setAttribute(key, new Float32BufferAttribute(values, attr.itemSize));
   }
   geometry.translate(0.095, -0.093, 0);
-  return new Mesh(geometry, mesh.material);
+  const body = new Mesh(geometry, mesh.material);
+  body.matrixAutoUpdate = false;
+  const lining = new MeshStandardMaterial({ color: 0x171415, side: DoubleSide, roughness: 0.72 });
+  const inner = new CylinderGeometry(0.065, 0.051, 0.185, 24, 2, true).translate(0, 0.264, 0.009);
+  const rim = new TorusGeometry(0.069, 0.007, 8, 32).rotateX(Math.PI / 2).translate(0, 0.357, 0.008);
+  const bottom = new CylinderGeometry(0.054, 0.051, 0.012, 19).translate(0, 0.179, 0.009);
+  body.add(new Mesh(inner, lining), new Mesh(rim, lining), new Mesh(bottom, lining));
+  return { body, dispose() {
+    for (const part of [geometry, inner, rim, bottom]) part.dispose();
+    lining.dispose();
+  } };
 }
 
-function stocking() {
-  const curve = new CatmullRomCurve3([
-    new Vector3(0, 0.01, 0), new Vector3(0, -0.244, 0.012), new Vector3(0, -0.425, 0),
-    new Vector3(0, -0.461, -0.033), new Vector3(0, -0.466, -0.151)
-  ]);
-  const geometry = new TubeGeometry(curve, 21, 0.048, 10);
-  const p = geometry.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const t = geometry.attributes.uv.getX(i);
-    const centre = curve.getPointAt(t);
-    const size = (1.23 - 0.43 * ease(0.37, 0.66, t) + 0.09 * ease(0.74, 0.85, t)) * (1 - ease(0.92, 1, t));
-    const v = new Vector3().fromBufferAttribute(p, i).sub(centre).multiplyScalar(size).add(centre);
-    p.setXYZ(i, v.x, v.y, v.z);
+function stocking(group: Group) {
+  const wool = new MeshStandardMaterial({ color: 0x26232a, roughness: 0.86 });
+  const leg = new CylinderGeometry(0.056, 0.037, 0.439, 16, 12).translate(0, -0.216, 0);
+  const shinRing = leg.attributes.position;
+  for (let i = 0; i < shinRing.count; i++) {
+    const y = shinRing.getY(i);
+    const width = 1 + 0.19 * Math.exp(-(((y + 0.172) / 0.096) ** 2));
+    shinRing.setX(i, shinRing.getX(i) * width);
+    shinRing.setZ(i, shinRing.getZ(i) * width * 1.095 + 0.007);
   }
-  return new Mesh(geometry, new MeshStandardMaterial({ color: 0x26212a, roughness: 0.85 }));
+  leg.computeVertexNormals();
+  const toe = new SphereGeometry(1, 24, 16).scale(0.051, 0.046, 0.12).translate(0, -0.041, -0.057);
+  const sole = toe.attributes.position;
+  for (let i = 0; i < sole.count; i++) {
+    const h = sole.getY(i);
+    const rear = ease(-0.113, -0.019, sole.getZ(i));
+    const lift = Math.max(0, h + 0.042);
+    sole.setY(i, Math.max(-0.086, h + lift * (0.86 * rear - 0.471)));
+    sole.setX(i, sole.getX(i) * (1 - 0.15 * rear + 0.123 * Math.sin(sole.getZ(i) * 48)));
+  }
+  toe.computeVertexNormals();
+  const shin = new Mesh(leg, wool), foot = new Mesh(toe, wool);
+  group.getObjectByName('CalfL')!.add(shin);
+  group.getObjectByName('BootL')!.add(foot);
+  return {
+    show(value: boolean) { shin.visible = foot.visible = value; },
+    dispose() { leg.dispose(); toe.dispose(); wool.dispose(); }
+  };
 }
 
 export function fitGear(group: Group, primary: SkinnedMesh, kit: SkinnedMesh, inverse: boolean, officer: boolean) {
@@ -114,23 +139,33 @@ export function fitGear(group: Group, primary: SkinnedMesh, kit: SkinnedMesh, in
         off = detached;
         if (!prop) {
           prop = bootProp(primary, uniform.boot);
-          group.add(prop);
-          sock = stocking();
-          group.getObjectByName('CalfL')!.add(sock);
+          group.add(prop.body);
+          sock = stocking(group);
         }
-        prop.visible = sock!.visible = off;
+        prop.body.visible = off;
+        sock!.show(off);
         reveal();
       }
       if (off) {
-        const turn = ease(0.27, 0.735, progress);
-        prop!.position.copy(exchangeBoot(progress));
-        prop!.rotation.set(-0.139 * Math.sin(Math.PI * turn), Math.PI * turn, 0, 'YXZ');
+        const turn = ease(0.35, 0.66, progress);
+        prop!.body.position.copy(exchangeBoot(progress));
+        const body = prop!.body;
+        const t = gaiterTilt(progress);
+        const theta = Math.PI * turn;
+        const a = Math.cos(theta), b = Math.sin(theta);
+        const { x, y, z } = body.position;
+        body.matrix.set(
+          a, -(0.501 * a + 0.283 * b) * t, b, x,
+          0, 1 - 0.19 * t, 0, y,
+          -b, (0.501 * b - 0.283 * a) * t, a, z,
+          0, 0, 0, 1
+        );
+        body.matrixWorldNeedsUpdate = true;
       }
     },
     dispose() {
-      prop?.geometry.dispose();
-      sock?.geometry.dispose();
-      sock?.material.dispose();
+      prop?.dispose();
+      sock?.dispose();
     }
   };
 }

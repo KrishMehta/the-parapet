@@ -1,6 +1,7 @@
 import { Bone, Euler, Matrix4, Quaternion, Vector3, type Group, type Skeleton, type SkinnedMesh } from 'three';
 
-import { clamp, dangling, ease, mantle, mix } from './recovery';
+import { GRADE, LENGTH, height } from '../crossing';
+import { clamp, dangling, ease, footprint, mantle, mix } from './recovery';
 import type { Contact, RiderPose } from './pose';
 
 const { sin, cos, max, min, sqrt, abs, exp } = Math;
@@ -67,7 +68,7 @@ function reach(upper: Joint, lower: Joint, end: Joint, target: Vector3, pole: Ve
 
 // Orient the upper sleeve in the plane of the lift. Near the crown of the
 // head a shortest-arc rotation alone is ambiguous. External rotation keeps
-// the armoured seam on the outside, even when a bar swings behind the body.
+// the armoured seam on the outside while reaching above the shoulders.
 function sleeve(arm: Joint, fore: Joint, hand: Joint, chest: Joint, side: number) {
   const humerus = fore.bind.clone().normalize().applyQuaternion(arm.rotation);
   const radius = hand.bind.clone().normalize().applyQuaternion(fore.rotation);
@@ -85,7 +86,7 @@ function sleeve(arm: Joint, fore: Joint, hand: Joint, chest: Joint, side: number
 }
 
 /** Rest-frame palm orientation. The fingers extend along -Y and flex toward
- * the thumb. Specifying a surface normal keeps the palm on the bar or lip. */
+ * the thumb. Specifying a surface normal keeps the palm on the lip. */
 function gripFrame(side: number, fingers: Vector3, pressure: Vector3) {
   const y = fingers.normalize().negate();
   const z = pressure.multiplyScalar(-side).cross(y).normalize();
@@ -112,10 +113,20 @@ class Spring {
 /** Path of the exchanged boot in the original owner's frame. The second
  * half mirrors the opposite rider as the two pass the boots side by side. */
 export function exchangeBoot(progress: number) {
-  const t = ease(0.24, 0.77, progress);
+  const t = 0.5 * (ease(0.24, 0.477, progress) + ease(0.54, 0.77, progress));
   const arch = Math.sin(Math.PI * t);
-  const offset = ease(0.72, 1, t);
-  return vec(mix(-0.09, 0.09, offset) - 0.075 * arch, 0.093 + 0.131 * arch, mix(-0.082, -0.968, t));
+  const offset = ease(0.65, 0.94, t);
+  return vec(mix(-0.09, 0.09, offset) - 0.068 * arch, 0.087 + 0.126 * arch, mix(-0.131, -0.919, t));
+}
+
+// At the beginning and end the tall gaiter still follows the lower leg.
+// In the middle of the exchange it hangs straight down from the hands.
+export const gaiterTilt = (p: number) => 1 - ease(0.24, 0.363, p) + ease(0.655, 0.77, p);
+
+function cuff(progress: number) {
+  const tilt = gaiterTilt(progress);
+  const towards = progress < 0.5 ? 1 : -1;
+  return exchangeBoot(progress).add(vec(-0.179 * towards * tilt, 0.357 - 0.068 * tilt, -0.101 * towards * tilt));
 }
 
 type Step = { ankle: Vector3; pitch: number; yaw: number; pole: Vector3 };
@@ -125,6 +136,7 @@ export class Motion {
   readonly eye = vec();
   private readonly bones: Record<string, Joint> = Object.create(null);
   private readonly inverse = new Matrix4();
+  private readonly support: ReturnType<typeof footprint>;
   private readonly face: SkinnedMesh[];
   private readonly bend = new Spring();
   private readonly sway = new Spring();
@@ -138,6 +150,7 @@ export class Motion {
     for (const bone of skeleton.bones) {
       this.bones[bone.name] = new Joint(bone, bone.parent instanceof Bone ? this.bones[bone.parent.name] : undefined);
     }
+    this.support = footprint(parts.find(part => part.name === 'Uniform')!.geometry.attributes.position, this.bones.ThighR.bind.x);
     this.face = parts.filter(p => !!p.morphTargetInfluences);
     this.time = index * 1.381;
     this.breath = this.time * 2.2;
@@ -152,23 +165,23 @@ export class Motion {
     const speed = abs(pose.speed ?? 0);
     const turn = this.group.rotation.y;
     const wind = clamp(pose.wind ?? 0, -1, 1);
-    const lean = clamp(pose.balance ?? 0, -1, 1);
-    const load = clamp(pose.pack ?? 0, -1, 1);
+    const lean = state === 'balance' ? clamp(pose.balance ?? 0, -1, 1) : 0;
     const stress = 1 - clamp(pose.grip ?? 1);
     const progress = clamp(pose.progress ?? 0);
     const hanging = state === 'hang' || state === 'pull';
     const pull = state === 'pull' ? progress : 0;
-    const edge = Math.sign(this.group.position.x || turn) || 1;
+    const edge = Math.sign(pose.leftHand?.x || turn || this.group.position.x) || 1;
     const support = hanging ? mantle(pull) : null;
     const exchange = state === 'exchange' ? ease(0, 0.23, progress) * (1 - ease(0.77, 1, progress)) : 0;
     const fall = state === 'fall';
-    const crouch = max(clamp(pose.crouch ?? 0), exchange);
+    const crouch = max(hanging ? 0 : clamp(pose.crouch ?? 0), exchange);
     const walking = state === 'move' || state === 'balance';
     const walk = walking ? ease(0.02, 0.83, speed) : 0;
     const run = walking ? ease(1.58, 3.8, speed) : 0;
     const cadence = 0.66 + 0.24 * min(speed, 2) + 0.19 * max(0, speed - 2);
     this.phase = pose.phase ?? (this.phase + dt * tau * cadence * ease(0.02, 0.22, speed)) % tau;
-    this.spread = mix(this.spread, state === 'balance' ? 1 : 0, dt ? 1 - exp(-13 * dt) : 1);
+    this.spread = hanging ? ease(0.68, 0.98, pull)
+      : mix(this.spread, state === 'balance' ? 1 : 0, dt ? 1 - exp(-13 * dt) : 1);
     this.group.updateWorldMatrix(true, false);
     this.inverse.copy(this.group.matrixWorld).invert();
     this.time += dt;
@@ -177,14 +190,14 @@ export class Motion {
     const slope = pose.slope ?? 0;
     return {
       t: this.time, state, speed, phase: this.phase, cadence, spread: this.spread, breathe,
-      exchange, crouch, lean, wind, load, stress, progress, hanging, pull, support, edge, fall,
+      exchange, crouch, lean, wind, stress, progress, hanging, pull, support, edge, fall,
       walk, run, slope, vy: pose.vertical ?? 0
     };
   }
 
   private step(side: number, c: Frame, foot?: Contact): Step {
     const { phase, speed, t, exchange, walk, run, slope, edge, pull } = c;
-    if (c.hanging) return dangling(side, edge, pull, t);
+    if (c.hanging) return dangling(side, edge, pull, t, this.support);
     const pole = vec(side * (0.19 + 0.42 * exchange), 0, -1);
     if (c.fall) {
       return {
@@ -196,8 +209,16 @@ export class Motion {
     // Simulation contacts take priority over the cosmetic walk used for NPCs.
     if (foot) {
       const ankle = this.local(foot);
-      ankle.y += bootHeight / cos(slope);
-      return { ankle, pitch: slope, yaw: 0, pole };
+      const distance = -foot.z;
+      let pitch = slope;
+      if (slope && (distance < 0.09 || distance > LENGTH - 0.22)) {
+        // At either end a boot can bridge two planes. Fit the inclination
+        // over the tread and check the lowest vertex against both courses.
+        const rise = height(distance + 0.119) - height(distance - 0.071);
+        pitch = Math.atan(rise / 0.19);
+        ankle.y += this.support(pitch, 0, side, distance);
+      } else ankle.y += bootHeight / cos(slope);
+      return { ankle, pitch, yaw: 0, pole };
     }
     const u = (phase / tau + (side > 0 ? 0.5 : 0) + 100) % 1;
     const duty = min(mix(0.59, 0.337, run), 0.771 * c.cadence / max(speed, 0.01));
@@ -206,7 +227,7 @@ export class Motion {
     const air = clamp((u - duty) / (1 - duty));
     const lift = sin(Math.PI * air) * walk;
     const x = side * mix(0.09, 0.067, max(c.spread, walk));
-    const z = side * (0.054 + 0.028 * exchange) * (1 - walk)
+    const z = side * (0.054 + (side < 0 ? 0.077 : 0.028) * exchange) * (1 - walk)
       + length * (push - 0.477 - ease(0, 1, air) + 0.096 * sin(air * tau));
     const pitch = lift * (0.16 * (2 * air - 1) - 0.57 * run * (1 - air));
     const h = bootHeight + lift * (0.093 + 0.21 * run) - z * Math.tan(slope);
@@ -219,8 +240,8 @@ export class Motion {
     const yaw = -0.101 * cos(phase - 0.6) * walk;
     const sway = 0.021 * sin(phase + 0.4) * walk + 0.037 * lean - 0.027 * exchange;
     const off = 0.004 + 0.109 * crouch;
-    const pitch = support?.pitch ?? (0.04 + 0.182 * run + 0.635 * crouch + 0.257 * exchange);
-    let height = 0.92 + breathe * 0.36 - crouch * 0.319 - exchange * 0.113;
+    const pitch = support?.pitch ?? (0.04 + 0.182 * run + 0.635 * crouch + 0.116 * exchange);
+    let height = 0.92 + breathe * 0.36 - crouch * 0.319 - exchange * 0.071;
     height -= walk * (0.032 + 0.019 * cos((phase - 0.23) * 2)) + 0.021 * run;
     const pelvis = b.Pelvis;
     if (support) pelvis.bone.position.set(0, support.hip, 0);
@@ -254,7 +275,7 @@ export class Motion {
   private arms(side: number, c: Frame, point?: Contact) {
     const b = this.bones;
     const key = sideLabel(side);
-    const { t, run, walk, phase, lean, pull, spread, crouch, exchange } = c;
+    const { t, run, walk, phase, lean, pull, crouch, exchange, spread } = c;
     const arm = b['Upper' + key], fore = b['Fore' + key], hand = b['Palm' + key];
     const clavicle = b['Shoulder' + key];
     const oscillation = cos(phase - 0.6 + 0.47 * run) * -side;
@@ -279,9 +300,10 @@ export class Motion {
         -0.323 + 0.025 * side * cos(phase) + 0.09 * crouch);
       wrist.lerp(origin.clone().add(aim), spread);
       pole.lerp(vec(side * 0.63, -0.45, 0.57), spread);
-      q = gripFrame(side, vec(side * 0.28, -0.42, -0.84), vec(-side * 0.34, -1, 0));
+      q = gripFrame(side, vec(side * 0.67, -0.215, -0.76), vec(-side * 0.056, -1, 0));
       blend = spread;
-      grip = mix(grip, 0.034 + 0.051 * sin(t + side) + 0.053 * abs(lean), spread);
+      thumb = vec(0.185, -0.182, 0.216);
+      grip = mix(grip, 0.052 + 0.04 * sin(t + side) + 0.053 * abs(lean), spread);
     }
     if (c.fall) {
       wrist.copy(origin).add(vec(side * (0.31 + 0.079 * sin(4.5 * t)), 0.38 + 0.118 * sin(t * 5.2 + side), 0.182 * side));
@@ -295,14 +317,35 @@ export class Motion {
       grip = mix(grip, 0.013, wave);
     }
     if (exchange) {
-      const pos = side < 0 ? exchangeBoot(c.progress) : exchangeBoot(1 - c.progress);
-      if (side > 0) pos.set(-pos.x, pos.y, -1.05 - pos.z);
-      if (side > 0 && c.progress < 0.49) pos.set(0.206, 0.151, -0.325);
-      if (side < 0 && c.progress > 0.53) pos.set(-0.206, 0.151, -0.325);
-      wrist.lerp(pos.add(vec(side * 0.038, 0.348, 0.035)), exchange);
-      q = gripFrame(side, vec(0, -0.72, -0.64), vec(-side, 0, 0));
-      blend = exchange;
-      grip = 0.49;
+      // The left hand offers its boot by the near rim. The right hand
+      // receives the other boot on the far rim, then guides it across.
+      const p = c.progress;
+      const offer = cuff(p);
+      const receive = vec(-offer.x, offer.y, -1.05 - offer.z);
+      const take = ease(0.375, 0.463, p) * (1 - ease(0.664, 0.725, p));
+      const release = ease(0.529, 0.587, p);
+      const guide = ease(0.59, 0.676, p);
+      const rest = vec(side * 0.337, 0.552, -0.346);
+      const place = side < 0
+        ? offer.lerp(rest, release).lerp(receive, guide)
+        : rest.clone().lerp(receive, take);
+      const hold = side < 0 ? 1 - release + guide : take;
+      const turn = side < 0 ? 1.42 * (1 - ease(0.305, 0.417, p) + ease(0.606, 0.729, p)) : 0;
+      place.x += side * (0.022 + 0.131 * sin(turn)) * hold;
+      place.y += (0.028 + 0.046 * sin(turn * 2)) * hold + 0.054 * sin(guide * Math.PI);
+      place.z += 0.15 * cos(turn) * hold;
+      wrist.lerp(place, exchange);
+      pole.lerp(vec(side * 0.65, 0.42, 0.15), exchange);
+      q = gripFrame(side, vec(-side * (0.051 + sin(turn)), -0.043, -cos(turn)), vec(0, -1, 0));
+      blend = exchange * hold;
+      grip = mix(0.19, 0.654, blend);
+      thumb = vec(0.18, -0.29, 0.11);
+    }
+    if (c.hanging && pull > 0.55) {
+      // Lift clear of the coping before reaching out for balance again.
+      const support = c.support!;
+      const lift = ease(0.55, 0.645, pull) * (1 - ease(0.76, 0.946, pull));
+      wrist.lerp(vec(side * 0.379, support.hip - support.height + 0.357, -0.227), lift);
     }
     if (lock > 0 || (point && !c.hanging)) {
       const pressure = c.hanging ? lock : 1;
@@ -310,13 +353,21 @@ export class Motion {
       const target = point ? this.local(point) : vec(side * 0.22, 1.75, -0.32);
       const press = ease(0.14, 0.41, pull);
       q = gripFrame(side, vec(0, 0.83 * (1 - press), -0.55 - 0.45 * press), vec(0, -0.39 - press, -0.69));
-      const inset = (broad ? 0.02 : 0.018) - 0.0027 * press;
+      if (c.hanging) {
+        const plane = angles(0, c.edge * Math.PI / 2 - this.group.rotation.y, c.edge * Math.atan(GRADE));
+        q.premultiply(plane);
+      }
+      // The pads flatten as the forearm rolls from the vertical face onto
+      // the top course. Both cuts meet the same seven-millimetre bevel.
+      const pads = broad ? -0.00087 + 0.00267 * press : 0.00163 * press;
+      const arch = (broad ? 0.0115 : 0.0161) * press * (1 - press) ** 2 + 0.0022 * press * (1 - press);
+      const inset = (broad ? 0.032 : 0.03) - 0.0027 * press + pads - arch;
       const span = (broad ? 0.094 : 0.089) - 0.004 * press;
       const palm = vec(-side * inset, -span, 0.002).applyQuaternion(angles(0, 0, side * bindArm)).applyQuaternion(q);
       wrist.lerp(target.sub(palm), pressure);
       pole.lerp(vec(side * 0.88, -0.31 + 0.46 * press, 0.5), pressure);
       blend = pressure;
-      grip = mix(grip, broad ? 0.376 - 0.37 * press - 0.18 * press ** 2 : 0.424 - 0.46 * press - 0.223 * press ** 2, pressure);
+      grip = mix(grip, broad ? 0.322 - 0.34 * press - 0.156 * press ** 2 : 0.37 - 0.422 * press - 0.207 * press ** 2, pressure);
       thumb = broad ? vec(0.305, -0.313, 0.418) : vec(0.385, -0.322, 0.406);
     }
     if (blend) {

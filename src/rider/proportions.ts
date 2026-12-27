@@ -145,7 +145,7 @@ function tailor(geometry: BufferGeometry, index: number, armBones: number[], com
   geometry.computeBoundingSphere();
 }
 
-// Keep source geometry immutable for ghosts, other riders and LOD swaps.
+// Keep source geometry immutable for other riders in the same jacket.
 // Each player only owns the fitted pieces that have actually been displayed.
 export function createTailoring(index: number) {
   const cuts = new Map<BufferGeometry, BufferGeometry>();
